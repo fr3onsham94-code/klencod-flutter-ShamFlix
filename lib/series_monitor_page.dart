@@ -355,6 +355,7 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                             final active = item['is_active'] == true;
                             final lastError = item['last_error']?.toString() ?? '';
                             final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
+                            final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
                             return Card(
                               color: panel, margin: const EdgeInsets.only(bottom: 10),
                               child: Padding(
@@ -408,6 +409,8 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                                     Padding(padding: const EdgeInsets.only(top: 6),
                                       child: Text('التصنيف: ${item['category']}', style: TextStyle(color: AppTheme.secondaryText, fontSize: 11))),
                                   const SizedBox(height: 8),
+                                  Text('أضيف آخر فحص: $count حلقة',
+                                    style: TextStyle(color: accent, fontSize: 11)),
                                   Text('آخر فحص: ${_date(item['last_checked_at'])}',
                                     style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
                                   Text('حالة السيرفر: ${_statusLabel(item['last_status'])}',
