@@ -408,12 +408,26 @@ Deno.serve(async (req: Request) => {
 
   let sectionQuery = db.from("series_section_monitors")
     .select("id,package_id,source_url,category,check_interval_minutes,last_checked_at,last_run_id")
-    .eq("is_active",true).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(1);
+    .eq("is_active",true).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(500);
   if (runId) sectionQuery = sectionQuery.neq("last_run_id",runId);
   const {data:sectionMonitors,error:sectionListError}=await sectionQuery;
   if(sectionListError)return json({error:sectionListError.message},500);
+  const sectionGroups = new Map<string, any[]>();
+  for (const row of sectionMonitors || []) {
+    const key = String(row.source_url || "");
+    if (!sectionGroups.has(key)) sectionGroups.set(key, []);
+    sectionGroups.get(key)!.push(row);
+  }
+  const groupedSectionMonitors = [...sectionGroups.values()].map(group => ({
+    ...group[0],
+    package_ids: [...new Set(group.map(row => row.package_id))],
+    association_ids: group.map(row => row.id),
+    check_interval_minutes: Math.min(...group.map(row => Number(row.check_interval_minutes) || 60)),
+    last_checked_at: group.some(row => !row.last_checked_at) ? null :
+      group.map(row => new Date(row.last_checked_at).getTime()).sort((a,b)=>a-b)[0],
+  }));
   let processedSectionMonitors = 0;
-  for(const monitor of (sectionMonitors || [])){
+  for(const monitor of groupedSectionMonitors){
     const last=monitor.last_checked_at?new Date(monitor.last_checked_at).getTime():0;
     const interval=Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
     if(!force&&last&&now-last<interval)continue;
@@ -422,7 +436,7 @@ Deno.serve(async (req: Request) => {
     await db.from("series_section_monitors").update({
       last_status:"running",last_started_at:startedAt,last_error:null,
       ...(runId ? {last_run_id:runId} : {}),
-    }).eq("id",monitor.id);
+    }).in("id",monitor.association_ids);
     let added=0,errorMessage:string|null=null;
     try{
       const source=validateUrl(monitor.source_url),cards=new Map<string,{url:string;title:string;poster:string}>(),visited=new Set<string>();
@@ -476,8 +490,14 @@ Deno.serve(async (req: Request) => {
             season_number:1,check_interval_minutes:monitor.check_interval_minutes,is_active:true,
           },{onConflict:"series_id,source_url"});
           if(sourceMonitorError)throw sourceMonitorError;
-          const {error:pkg}=await db.from("content_package_items").upsert({package_id:monitor.package_id,content_type:"series",content_id:seriesId},{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
-          if(pkg)throw pkg;
+          const packageLinks=monitor.package_ids.map((packageId:string)=>({
+            package_id:packageId,content_type:"series",content_id:seriesId
+          }));
+          if(packageLinks.length){
+            const {error:pkg}=await db.from("content_package_items").upsert(
+              packageLinks,{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
+            if(pkg)throw pkg;
+          }
           const links=extractEpisodeLinks(page.html,page.url);
           for(const link of links.slice(-1)){
             try{
@@ -518,7 +538,7 @@ Deno.serve(async (req: Request) => {
       last_checked_at:finishedAt,last_error:errorMessage,last_added_count:added,
       last_status:errorMessage ? (added > 0 ? "partial" : "failed") : (added > 0 ? "updated" : "no_new"),
       last_run_id:runId || monitor.last_run_id,last_finished_at:finishedAt,updated_at:finishedAt,
-    }).eq("id",monitor.id);
+    }).in("id",monitor.association_ids);
     summary.checked++;summary.results.push({monitor_id:monitor.id,added,error:errorMessage,mode:"section"});
   }
 
