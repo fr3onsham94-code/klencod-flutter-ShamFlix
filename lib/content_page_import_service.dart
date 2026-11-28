@@ -34,35 +34,21 @@ class ContentPageImportService {
       r'/(?:login|log-in|signin|sign-in|auth|authentication|register|signup|forgot-password|password-reset)(?:/|$)',
       caseSensitive: false,
     ).hasMatch(path);
-    if (authPath) return true;
-    if (path.isEmpty || path == '/') return true;
+    // Keep login/home-page rejection for other sites, but allow Akwam URLs
+    // through so its category and landing pages can be reviewed by the admin.
+    if (!isAkwam && authPath) return true;
+    if (!isAkwam && (path.isEmpty || path == '/')) return true;
 
     final cleanTitle = (title ?? '').toLowerCase()
         .replaceAll('أ', 'ا').replaceAll('إ', 'ا').replaceAll('آ', 'ا')
         .replaceAll(RegExp(r'[|:،,._–—-]+'), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ').trim();
+        .replaceAll(RegExp(r'\\s+'), ' ').trim();
     final loginTitle = RegExp(
-      r'(?:تسجيل\s*الدخول|تسجيل\s*دخول|يرجى\s*تسجيل\s*الدخول|login|sign\s*in|log\s*in)',
+      r'(?:تسجيل\\s*الدخول|تسجيل\\s*دخول|يرجى\\s*تسجيل\\s*الدخول|login|sign\\s*in|log\\s*in)',
       caseSensitive: false,
     ).hasMatch(cleanTitle);
-    if (loginTitle && isAkwam) return true;
+    if (loginTitle && !isAkwam) return true;
 
-    if (isAkwam) {
-      final homePath = RegExp(
-        r'^/(?:home|index(?:\.php)?)?/?$',
-        caseSensitive: false,
-      ).hasMatch(path);
-      if (homePath) return true;
-      final brandOnlyTitle = cleanTitle
-          .replaceAll('akwam', '')
-          .replaceAll('اكوام', '')
-          .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff]+'), '');
-      if (brandOnlyTitle.isEmpty ||
-          const {'الرئيسية', 'الصفحةالرئيسية', 'home', 'homepage'}
-              .contains(brandOnlyTitle) ||
-          (brandOnlyTitle.contains('افلام') &&
-              brandOnlyTitle.contains('مسلسلات'))) return true;
-    }
     return false;
   }
 
