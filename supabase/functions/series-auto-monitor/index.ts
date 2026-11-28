@@ -587,7 +587,9 @@ Deno.serve(async (req: Request) => {
     if (hasMore) {
       const headers = new Headers({"Content-Type":"application/json"});
       const authorization = req.headers.get("authorization");
+      const apiKey = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
       if (authorization) headers.set("Authorization",authorization);
+      if (apiKey) headers.set("apikey",apiKey);
       EdgeRuntime.waitUntil(fetch(req.url,{
         method:"POST",headers,body:JSON.stringify({force:true,run_id:runId}),
       }).then(async response => {
