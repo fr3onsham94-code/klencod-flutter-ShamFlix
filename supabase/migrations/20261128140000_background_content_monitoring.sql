@@ -66,9 +66,26 @@ create policy "Admins can view content monitor runs"
   using (public.is_app_admin());
 
 -- Run bounded batches every two minutes; each source still respects its own 15-minute interval.
-select cron.alter_job(1, schedule := '*/2 * * * *');
-select cron.alter_job(2, schedule := '*/2 * * * *');
-select cron.alter_job(4, schedule := '*/15 * * * *');
+do $
+declare
+  scheduled_job record;
+begin
+  for scheduled_job in
+    select jobid, jobname
+    from cron.job
+    where jobname in (
+      'shamflix-series-auto-monitor',
+      'shamflix-movie-auto-monitor',
+      'shamflix-tv-channels-sync'
+    )
+  loop
+    if scheduled_job.jobname = 'shamflix-tv-channels-sync' then
+      perform cron.alter_job(scheduled_job.jobid, schedule := '*/15 * * * *');
+    else
+      perform cron.alter_job(scheduled_job.jobid, schedule := '*/2 * * * *');
+    end if;
+  end loop;
+end $;
 
 create or replace function public.finish_content_monitor_run_when_complete()
 returns trigger
