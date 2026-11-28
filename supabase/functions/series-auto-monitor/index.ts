@@ -412,10 +412,12 @@ Deno.serve(async (req: Request) => {
   if (runId) sectionQuery = sectionQuery.neq("last_run_id",runId);
   const {data:sectionMonitors,error:sectionListError}=await sectionQuery;
   if(sectionListError)return json({error:sectionListError.message},500);
+  let processedSectionMonitors = 0;
   for(const monitor of (processedSeriesMonitors === 0 ? sectionMonitors || [] : [])){
     const last=monitor.last_checked_at?new Date(monitor.last_checked_at).getTime():0;
     const interval=Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
     if(!force&&last&&now-last<interval)continue;
+    processedSectionMonitors++;
     const startedAt = new Date().toISOString();
     await db.from("series_section_monitors").update({
       last_status:"running",last_started_at:startedAt,last_error:null,
@@ -522,7 +524,7 @@ Deno.serve(async (req: Request) => {
 
   // Saved episode pages remain on the normal scheduled cycle; the manual
   // all-servers run checks the configured series sources above.
-  if (!force && processedSeriesMonitors === 0 && (sectionMonitors || []).length === 0) {
+  if (!force && processedSeriesMonitors === 0 && processedSectionMonitors === 0) {
   // Independently recheck saved episode pages, even if a provider removes
   // an episode from the current series listing.
   const {data:enabledSeasons,error:enabledSeasonsError}=enabledSeriesIds.length
