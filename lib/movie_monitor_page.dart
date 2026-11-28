@@ -343,20 +343,14 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                           if (selectedTab == 0 && monitors.isNotEmpty) ...[
                           Card(color: panel, child: Padding(
                             padding: const EdgeInsets.all(12),
-                            child: Text('عدد الأقسام: ${monitors.length} • الفحص الآلي يبدأ كل 15 دقيقة حسب الفترة المحددة لكل قسم. تُضاف الأفلام الجديدة مباشرة إلى الباقة المحددة.',
+                            child: Text('عدد الأقسام: ${_groupMonitors().length} • الفحص الآلي يبدأ كل 15 دقيقة حسب الفترة المحددة لكل قسم. تُضاف الأفلام الجديدة مباشرة إلى الباقة المحددة.',
                               style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
                           )),
                           ..._groupMonitors().map((group) {
                             final item = group.first;
                             final linkedPackages = group;
-                            final package = item['content_packages'] is Map
-                                ? Map<String, dynamic>.from(item['content_packages']) : <String, dynamic>{};
                             final title = 'رابط قسم • ${linkedPackages.length} باقات';
-                            final active = item['is_active'] == true;
                             final lastError = item['last_error']?.toString() ?? '';
-                            final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
-                            final savedInterval = int.tryParse(item['check_interval_minutes']?.toString() ?? '') ?? 15;
-                            final interval = [15, 30, 60, 180, 360, 720, 1440].contains(savedInterval) ? savedInterval : 15;
                             return Card(
                               color: panel, margin: const EdgeInsets.only(bottom: 10),
                               child: Padding(
@@ -415,30 +409,6 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                                   if ((item['category']?.toString() ?? '').isNotEmpty)
                                     Padding(padding: const EdgeInsets.only(top: 6),
                                       child: Text('التصنيف: ${item['category']}', style: TextStyle(color: AppTheme.secondaryText, fontSize: 11))),
-                                  const SizedBox(height: 8),
-                                  Row(children: [
-                                    Text('أضيف آخر فحص: $count فيلم', style: TextStyle(color: accent, fontSize: 11)),
-                                    const Spacer(),
-                                    Text('الفحص كل', style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
-                                    const SizedBox(width: 8),
-                                    DropdownButton<int>(
-                                      value: interval, dropdownColor: panel,
-                                      style: TextStyle(color: AppTheme.text, fontSize: 12),
-                                      underline: const SizedBox.shrink(),
-                                      items: const [
-                                        DropdownMenuItem(value: 15, child: Text('15 دقيقة')),
-                                         DropdownMenuItem(value: 30, child: Text('30 دقيقة')),
-                                        DropdownMenuItem(value: 60, child: Text('ساعة')),
-                                        DropdownMenuItem(value: 180, child: Text('3 ساعات')),
-                                        DropdownMenuItem(value: 360, child: Text('6 ساعات')),
-                                        DropdownMenuItem(value: 720, child: Text('12 ساعة')),
-                                        DropdownMenuItem(value: 1440, child: Text('24 ساعة')),
-                                      ],
-                                      onChanged: active ? (value) => _changeInterval(item, value) : null,
-                                    ),
-                                    IconButton(onPressed: () => _delete(item),
-                                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent)),
-                                  ]),
                                   Text('آخر فحص: ${_date(item['last_checked_at'])}',
                                     style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
                                   Text('حالة السيرفر: ${_statusLabel(item['last_status'])}',
