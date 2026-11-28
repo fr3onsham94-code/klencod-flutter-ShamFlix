@@ -32,6 +32,11 @@ create index if not exists series_section_monitors_last_run_idx
 create index if not exists tv_channel_sources_active_idx
   on public.tv_channel_sources (is_active, last_checked_at);
 
+-- Existing active sources should follow the requested 15-minute default.
+update public.movie_source_monitors set check_interval_minutes = 15 where is_active = true;
+update public.series_source_monitors set check_interval_minutes = 15 where is_active = true;
+update public.series_section_monitors set check_interval_minutes = 15 where is_active = true;
+
 create table if not exists public.content_monitor_runs (
   id uuid primary key default gen_random_uuid(),
   triggered_by uuid references auth.users(id) on delete set null,
