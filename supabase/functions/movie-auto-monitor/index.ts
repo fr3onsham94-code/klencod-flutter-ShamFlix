@@ -356,6 +356,7 @@ Deno.serve(async (req: Request) => {
   const now = Date.now();
   const runStartedAt = Date.now();
   const runBudgetMs = 85000;
+  let processedMonitors = 0;
   // Fetch each identical listing URL only once per execution. Monitors remain
   // separate so every package still receives its own content links and status.
   const listingCardsCache = new Map<string, Promise<Map<string,{url:string;title:string;poster:string}>>>();
@@ -385,10 +386,11 @@ Deno.serve(async (req: Request) => {
     return cached;
   };
   for (const monitor of monitors || []) {
-    if (Date.now() - runStartedAt >= runBudgetMs) break;
+    if (processedMonitors >= 1 || Date.now() - runStartedAt >= runBudgetMs) break;
     const last = monitor.last_checked_at ? new Date(monitor.last_checked_at).getTime() : 0;
     const interval = Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
     if (!force && last && now-last < interval) continue;
+    processedMonitors++;
     const startedAt = new Date().toISOString();
     await db.from("movie_source_monitors").update({
       last_status:"running",last_started_at:startedAt,last_error:null,
