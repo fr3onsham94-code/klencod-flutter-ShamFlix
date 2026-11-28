@@ -60,7 +60,21 @@ Deno.serve(async (req: Request) => {
     .limit(1)
     .maybeSingle();
   if (activeError) return json({ error: activeError.message }, 500);
-  if (activeRun) return json({ success: true, run_id: activeRun.id, status: "running", already_running: true }, 202);
+  if (activeRun) {
+    const startedAt = Date.parse(String(activeRun.started_at || ""));
+    const stale = Number.isFinite(startedAt) && Date.now() - startedAt > 30 * 60 * 1000;
+    if (!stale) {
+      return json({ success: true, run_id: activeRun.id, status: "running", already_running: true }, 202);
+    }
+    await db.from("content_monitor_runs").update({
+      status: "partial",
+      movies_done: true,
+      series_done: true,
+      channels_done: true,
+      movies_error: "انتهت مهلة مهمة الفحص السابقة؛ يمكنك بدء فحص جديد",
+      finished_at: new Date().toISOString(),
+    }).eq("id", activeRun.id);
+  }
 
   const { data: run, error: insertError } = await db.from("content_monitor_runs")
     .insert({ triggered_by: user.id, status: "running" })
@@ -77,7 +91,7 @@ Deno.serve(async (req: Request) => {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": authorization },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(110000),
       });
       if (!response.ok) {
         const detail = (await response.text()).slice(0, 800);
