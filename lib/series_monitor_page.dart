@@ -25,11 +25,11 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
     setState(() { loading = true; error = null; });
     try {
       final rows = await AuthService.client.from('series_section_monitors')
-          .select('id,package_id,source_url,category,check_interval_minutes,is_active,last_checked_at,last_error,last_added_count,content_packages(name)')
+          .select('id,package_id,source_url,category,check_interval_minutes,is_active,last_checked_at,last_error,last_added_count,last_status,last_started_at,last_finished_at,content_packages(name)')
           .order('created_at', ascending: false);
       monitors = rows.map((row) => Map<String, dynamic>.from(row)).toList();
       final pageRows = await AuthService.client.from('series_source_monitors')
-          .select('id,series_id,source_url,check_interval_minutes,is_active,last_checked_at,last_error,last_added_count,series(title)')
+          .select('id,series_id,source_url,check_interval_minutes,is_active,last_checked_at,last_error,last_added_count,last_status,last_started_at,last_finished_at,series(title)')
           .order('created_at', ascending: false);
       seriesPageMonitors = pageRows.map((row) => Map<String, dynamic>.from(row)).toList();
     } catch (e) { error = e.toString(); }
@@ -46,7 +46,7 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
     final urlController = TextEditingController();
     final categoryController = TextEditingController();
     String? selectedPackage = packageRows.first['id'].toString();
-    int interval = 60;
+    int interval = 15;
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -74,6 +74,7 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                 value: interval,
                 decoration: const InputDecoration(labelText: 'فترة الفحص'),
                 items: const [
+                  DropdownMenuItem(value: 15, child: Text('كل 15 دقيقة')),
                   DropdownMenuItem(value: 30, child: Text('كل 30 دقيقة')),
                   DropdownMenuItem(value: 60, child: Text('كل ساعة')),
                   DropdownMenuItem(value: 180, child: Text('كل 3 ساعات')),
@@ -81,7 +82,7 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                   DropdownMenuItem(value: 720, child: Text('كل 12 ساعة')),
                   DropdownMenuItem(value: 1440, child: Text('كل 24 ساعة')),
                 ],
-                onChanged: (value) => setDialogState(() => interval = value ?? 60),
+                onChanged: (value) => setDialogState(() => interval = value ?? 15),
               ),
             ]),
           ),
@@ -169,6 +170,28 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
     } catch (e) { _message('تعذر حذف المراقبة: $e', true); }
   }
 
+  String _statusLabel(dynamic value) {
+    switch (value?.toString()) {
+      case 'running': return 'قيد الفحص';
+      case 'updated': return 'تم التحديث';
+      case 'no_new': return 'تم الفحص • لا يوجد جديد';
+      case 'partial': return 'تم التحديث مع أخطاء';
+      case 'failed': return 'فشل الفحص';
+      default: return 'بانتظار الفحص';
+    }
+  }
+
+  Color _statusColor(dynamic value) {
+    switch (value?.toString()) {
+      case 'running': return Colors.blueAccent;
+      case 'updated': return Colors.green;
+      case 'no_new': return Colors.lightBlueAccent;
+      case 'partial': return Colors.orangeAccent;
+      case 'failed': return Colors.redAccent;
+      default: return AppTheme.secondaryText;
+    }
+  }
+
   String _date(dynamic value) {
     if (value == null) return 'لم يتم الفحص بعد';
     final date = DateTime.tryParse(value.toString())?.toLocal();
@@ -244,7 +267,7 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                               final active = item['is_active'] == true;
                               final lastError = item['last_error']?.toString() ?? '';
                               final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
-                              final interval = int.tryParse(item['check_interval_minutes']?.toString() ?? '') ?? 60;
+                              final interval = int.tryParse(item['check_interval_minutes']?.toString() ?? '') ?? 15;
                               return Card(
                                 color: panel, margin: const EdgeInsets.only(bottom: 8),
                                 child: Padding(
@@ -263,6 +286,8 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                                       style: TextStyle(color: accent, fontSize: 11)),
                                     Text('آخر فحص: ${_date(item['last_checked_at'])}',
                                       style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                                    Text('حالة السيرفر: ${_statusLabel(item['last_status'])}',
+                                      style: TextStyle(color: _statusColor(item['last_status']), fontSize: 11)),
                                     if (lastError.isNotEmpty)
                                       Padding(padding: const EdgeInsets.only(top: 5),
                                         child: Text('ملاحظة الفحص: $lastError',
@@ -274,7 +299,7 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                           ],
                           Card(color: panel, child: Padding(
                             padding: const EdgeInsets.all(12),
-                            child: Text('عدد الأقسام: ${monitors.length} • الفحص الآلي كل 30 دقيقة، ويحترم الفترة المحددة لكل قسم. ينشئ المسلسلات الجديدة ويضيف الحلقات الجديدة تلقائياً.',
+                            child: Text('عدد الأقسام: ${monitors.length} • الفحص الآلي يبدأ كل 15 دقيقة حسب الفترة المحددة لكل قسم. ينشئ المسلسلات الجديدة ويضيف الحلقات الجديدة تلقائياً.',
                               style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
                           )),
                           ...monitors.map((item) {
@@ -284,8 +309,8 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                             final active = item['is_active'] == true;
                             final lastError = item['last_error']?.toString() ?? '';
                             final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
-                            final savedInterval = int.tryParse(item['check_interval_minutes']?.toString() ?? '') ?? 60;
-                            final interval = [30, 60, 180, 360, 720, 1440].contains(savedInterval) ? savedInterval : 60;
+                            final savedInterval = int.tryParse(item['check_interval_minutes']?.toString() ?? '') ?? 15;
+                            final interval = [15, 30, 60, 180, 360, 720, 1440].contains(savedInterval) ? savedInterval : 15;
                             return Card(
                               color: panel, margin: const EdgeInsets.only(bottom: 10),
                               child: Padding(
@@ -311,7 +336,8 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                                       style: TextStyle(color: AppTheme.text, fontSize: 12),
                                       underline: const SizedBox.shrink(),
                                       items: const [
-                                        DropdownMenuItem(value: 30, child: Text('30 دقيقة')),
+                                        DropdownMenuItem(value: 15, child: Text('15 دقيقة')),
+                                         DropdownMenuItem(value: 30, child: Text('30 دقيقة')),
                                         DropdownMenuItem(value: 60, child: Text('ساعة')),
                                         DropdownMenuItem(value: 180, child: Text('3 ساعات')),
                                         DropdownMenuItem(value: 360, child: Text('6 ساعات')),
@@ -325,6 +351,8 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                                   ]),
                                   Text('آخر فحص: ${_date(item['last_checked_at'])}',
                                     style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                                  Text('حالة السيرفر: ${_statusLabel(item['last_status'])}',
+                                    style: TextStyle(color: _statusColor(item['last_status']), fontSize: 11)),
                                   if (lastError.isNotEmpty) ...[
                                     const SizedBox(height: 6),
                                     Text('ملاحظة الفحص: $lastError',
