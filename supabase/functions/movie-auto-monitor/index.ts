@@ -349,7 +349,7 @@ Deno.serve(async (req: Request) => {
   const runId = force && typeof body.run_id === "string" && /^[0-9a-f-]{36}$/i.test(body.run_id)
     ? body.run_id : null;
   let monitorQuery = db.from("movie_source_monitors")
-    .select("id,package_id,source_url,category,check_interval_minutes,last_checked_at,last_run_id")
+    .select("id,package_id,source_url,category,check_interval_minutes,is_active,last_checked_at,last_run_id")
     .eq("is_active",true).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(500);
   if (runId) monitorQuery = monitorQuery.neq("last_run_id",runId);
   const {data:monitors,error} = await monitorQuery;
