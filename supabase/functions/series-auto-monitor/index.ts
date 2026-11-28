@@ -522,7 +522,7 @@ Deno.serve(async (req: Request) => {
 
   // Saved episode pages remain on the normal scheduled cycle; the manual
   // all-servers run checks the configured series sources above.
-  if (!force) {
+  if (!force && processedSeriesMonitors === 0 && (sectionMonitors || []).length === 0) {
   // Independently recheck saved episode pages, even if a provider removes
   // an episode from the current series listing.
   const {data:enabledSeasons,error:enabledSeasonsError}=enabledSeriesIds.length
