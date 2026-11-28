@@ -19,6 +19,7 @@ alter table public.series_section_monitors
 
 alter table public.tv_channel_sources
   add column if not exists last_status text not null default 'pending',
+  add column if not exists last_content_hash text,
   add column if not exists last_run_id uuid not null default '00000000-0000-0000-0000-000000000000',
   add column if not exists last_started_at timestamptz,
   add column if not exists last_finished_at timestamptz;
