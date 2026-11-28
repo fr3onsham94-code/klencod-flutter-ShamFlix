@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 type PlaylistSource = {
   id: string; name: string; url: string; dbId: string;
@@ -930,7 +931,7 @@ async function setBuiltinImportEnabled(db: any, enabled: boolean) {
   return { enabled: true, sync };
 }
 
-async function syncChannels(db: any) {
+async function syncChannels(db: any, runId?: string) {
   const { data: allSourceRows, error: sourceLookupError } = await db.from("tv_channel_sources")
     .select("id,name,playlist_url,source_key,is_builtin,is_active,source_type,xtream_server_url,xtream_username,xtream_password,playlist_storage_path")
     .order("created_at", { ascending: true });
@@ -983,6 +984,14 @@ async function syncChannels(db: any) {
   const pausedSourceIds = (allSourceRows || [])
     .filter((row: any) => row.is_active !== true || (row.is_builtin === true && !builtinEnabled))
     .map((row: any) => sourceIdForRow(row));
+  const startedAt = new Date().toISOString();
+  const activeDbIds = sources.map(source => source.dbId).filter(Boolean);
+  if (activeDbIds.length) {
+    const runningUpdate: Record<string,unknown> = {last_status:"running",last_started_at:startedAt};
+    if (runId) runningUpdate.last_run_id = runId;
+    const {error:runningError} = await db.from("tv_channel_sources").update(runningUpdate).in("id",activeDbIds);
+    if (runningError) throw new Error("TV source start status update: " + JSON.stringify(runningError));
+  }
   if (pausedSourceIds.length) {
     const { error } = await db.from("playback_servers")
       .update({ is_active: false })
@@ -1034,9 +1043,16 @@ async function syncChannels(db: any) {
   const checkedAt = new Date().toISOString();
   for (const result of settledSources) {
     if (!result.source.dbId) continue;
-    const status = result.status === "fulfilled"
-      ? { last_checked_at: checkedAt, last_error: null, last_entry_count: result.source.isBuiltin ? result.entries.filter(isArabicOrTurkishChannel).length : result.entries.length }
-      : { last_checked_at: checkedAt, last_error: String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 1000) };
+    const entryCount = result.status === "fulfilled"
+      ? (result.source.isBuiltin ? result.entries.filter(isArabicOrTurkishChannel).length : result.entries.length)
+      : null;
+    const status: Record<string,unknown> = result.status === "fulfilled"
+      ? { last_checked_at: checkedAt, last_error: null, last_entry_count: entryCount,
+          last_status: (entryCount || 0) > 0 ? "updated" : "no_new" }
+      : { last_checked_at: checkedAt, last_error: String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 1000),
+          last_status: "failed" };
+    if (runId) status.last_run_id = runId;
+    status.last_finished_at = checkedAt;
     const { error } = await db.from("tv_channel_sources").update({ ...status, updated_at: checkedAt }).eq("id", result.source.dbId);
     if (error) throw new Error("TV source status update: " + JSON.stringify(error));
   }
@@ -1406,6 +1422,29 @@ Deno.serve(async (req: Request) => {
         return json({ error: "Admin authorization and a boolean enabled value are required" }, 403);
       }
       return json({ ok: true, mode: "set-builtin-import", result: await setBuiltinImportEnabled(db, body.enabled) });
+    }
+    if (body.mode === "sync-background") {
+      if (!adminAuthorized || typeof body.run_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.run_id)) {
+        return json({ error: "Admin authorization and a valid run_id are required" }, 403);
+      }
+      const runId = body.run_id;
+      EdgeRuntime.waitUntil((async () => {
+        try {
+          await syncChannels(db, runId);
+          const {data:failedSources,error:statusError} = await db.from("tv_channel_sources")
+            .select("id").eq("last_run_id",runId).eq("last_status","failed").limit(1);
+          await db.from("content_monitor_runs").update({
+            channels_done:true,
+            channels_error:statusError ? statusError.message : ((failedSources || []).length ? "بعض مصادر القنوات لم تنجح في المزامنة؛ راجع حالة كل مصدر" : null),
+          }).eq("id",runId);
+        } catch (error) {
+          await db.from("content_monitor_runs").update({
+            channels_done:true,
+            channels_error:error instanceof Error ? error.message : "تعذرت مزامنة مصادر القنوات",
+          }).eq("id",runId);
+        }
+      })());
+      return json({ ok: true, mode: "sync-background", run_id: runId, status: "running" }, 202);
     }
     return json({ ok: true, mode: "sync", result: await syncChannels(db) });
   } catch (error) {
