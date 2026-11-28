@@ -255,7 +255,7 @@ async function replaceEpisodePageServers(db: any, episodeId: string, pageUrl: st
 
 async function verifyAdminBearer(db: any, req: Request): Promise<boolean> {
   const authorization = req.headers.get("authorization") || "";
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return false;
   const { data, error } = await db.auth.getUser(match[1]);
   if (error || !data?.user) return false;
