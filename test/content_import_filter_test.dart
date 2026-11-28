@@ -31,6 +31,13 @@ void main() {
       ), isTrue);
     });
 
+    test('rejects Akwam homepage SEO titles even on non-root URLs', () {
+      expect(ContentPageImportService.isRejectedContentPage(
+        'https://akwam.ss/movie/homepage-route',
+        title: 'أكوام - أحدث الأفلام والمسلسلات',
+      ), isTrue);
+    });
+
     test('keeps real Akwam movie and series detail pages', () {
       expect(ContentPageImportService.isRejectedContentPage(
         'https://akwam.ss/movie/some-film', title: 'اسم الفيلم - أكوام',
