@@ -428,6 +428,7 @@ Deno.serve(async (req: Request) => {
   }));
   let processedSectionMonitors = 0;
   for(const monitor of groupedSectionMonitors){
+    if (processedSectionMonitors >= 1) break;
     const last=monitor.last_checked_at?new Date(monitor.last_checked_at).getTime():0;
     const interval=Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
     if(!force&&last&&now-last<interval)continue;
