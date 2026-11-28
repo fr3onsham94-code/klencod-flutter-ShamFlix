@@ -288,7 +288,7 @@ Deno.serve(async (req: Request) => {
   let monitorQuery = db.from("series_source_monitors")
     .select("id,series_id,source_url,season_number,check_interval_minutes,last_checked_at,last_run_id")
     .eq("is_active",true).in("series_id",enabledSeriesIds)
-    .order("last_checked_at",{ascending:true,nullsFirst:true}).limit(5);
+    .order("last_checked_at",{ascending:true,nullsFirst:true}).limit(12);
   if (runId) monitorQuery = monitorQuery.neq("last_run_id",runId);
   const {data:monitors,error:listError} = enabledSeriesIds.length
     ? await monitorQuery
