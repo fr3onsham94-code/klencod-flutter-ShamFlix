@@ -374,6 +374,26 @@ class ShamFlixBackgroundImportService {
         'failed': job['failed'],
       });
     }
+    // Keep the category URL monitored separately from each imported series page.
+    // The individual series_source_monitors above remain responsible for episode updates.
+    if (type == 'series' && job['monitor_series'] == true) {
+      final categoryUri = Uri.tryParse(job['category_url']?.toString() ?? '');
+      if (categoryUri != null &&
+          (categoryUri.scheme == 'http' || categoryUri.scheme == 'https') &&
+          categoryUri.host.isNotEmpty && categoryUri.userInfo.isEmpty) {
+        for (final packageId in packages) {
+          await AuthService.client.from('series_section_monitors').upsert({
+            'package_id': packageId,
+            'source_url': categoryUri.toString(),
+            'source_host': categoryUri.host,
+            'category': categories.isEmpty ? null : categories.join('، '),
+            'check_interval_minutes': job['series_monitor_interval'] ?? 60,
+            'is_active': true,
+          }, onConflict: 'package_id,source_url');
+        }
+      }
+    }
+
     final latestBeforeComplete = await ShamFlixBackgroundImportService.job(expectedJobId);
     if (latestBeforeComplete == null || latestBeforeComplete['id']?.toString() != expectedJobId || latestBeforeComplete['status'] == 'cancelled') return;
     job['status'] = 'completed';
