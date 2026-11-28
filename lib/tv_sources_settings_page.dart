@@ -73,7 +73,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
     try {
       final rows = await AuthService.client
           .from('tv_channel_sources')
-          .select('id,name,playlist_url,is_active,is_builtin,source_key,source_type,xtream_server_url,playlist_storage_path,last_checked_at,last_error,last_entry_count,created_at')
+          .select('id,name,playlist_url,is_active,is_builtin,source_key,source_type,xtream_server_url,playlist_storage_path,last_checked_at,last_error,last_entry_count,last_status,last_started_at,last_finished_at,created_at')
           .order('created_at', ascending: false);
       List<Map<String, dynamic>> channelPackages = [];
       try {
@@ -179,6 +179,13 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       _message('هذا رابط قائمة أو بث مباشر، أضفه من قسم مصادر M3U وليس كموقع ويب', error: true);
       return;
     }
+    final host = uri.host.toLowerCase();
+    final websiteAdapter = host == 'aloula.sba.sa' ||
+            host.endsWith('.aloula.sba.sa') ||
+            host == 'aloula.sa' ||
+            host.endsWith('.aloula.sa')
+        ? 'aloula'
+        : 'auto';
     setState(() => _saving = true);
     String? insertedId;
     try {
@@ -187,7 +194,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       }).select('id').single();
       insertedId = inserted['id'].toString();
       await AuthService.client.from('tv_channel_sources').update({
-        'source_key': _websiteSourceKey('auto', _websitePackageId, insertedId),
+        'source_key': _websiteSourceKey(websiteAdapter, null, insertedId),
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }).eq('id', insertedId);
       _websiteNameController.clear();
@@ -195,8 +202,11 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       setState(() { _websitePackageId = null; });
       await _loadSources();
       if (mounted) _message('تمت إضافة موقع البث؛ جارٍ استخراج القنوات...');
-      await _syncNow();
+      final synced = await _syncNow();
       await _loadSources();
+      if (synced && mounted) {
+        await _assignDiscoveredWebsiteChannels('website:$websiteAdapter:$insertedId');
+      }
     } catch (e) {
       if (insertedId != null) {
         try { await AuthService.client.from('tv_channel_sources').delete().eq('id', insertedId); } catch (_) {}
@@ -204,6 +214,214 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       _message('تعذرت إضافة موقع البث: $e', error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _assignDiscoveredWebsiteChannels(String sourceId) async {
+    try {
+      final serverRows = await AuthService.client
+          .from('playback_servers')
+          .select('channel_id')
+          .eq('source_id', sourceId)
+          .eq('is_active', true);
+      final channelIds = serverRows
+          .map((row) => row['channel_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      if (channelIds.isEmpty) {
+        if (mounted) _message('لم يُعثر على قنوات قابلة للاستيراد من هذا الموقع', error: true);
+        return;
+      }
+      final rows = await AuthService.client
+          .from('channels')
+          .select('id,name,logo_url')
+          .inFilter('id', channelIds)
+          .order('name');
+      final channels = rows.map((row) => Map<String, dynamic>.from(row)).toList();
+      if (channels.isEmpty || !mounted) return;
+
+      final selectedPackages = <String, Set<String>>{
+        for (final channel in channels) channel['id'].toString(): <String>{},
+      };
+      final nameControllers = <String, TextEditingController>{
+        for (final channel in channels)
+          channel['id'].toString(): TextEditingController(
+            text: channel['name']?.toString() ?? '',
+          ),
+      };
+      final existingAssignments = await AuthService.client
+          .from('content_package_items')
+          .select('content_id,package_id')
+          .eq('content_type', 'channel')
+          .inFilter('content_id', channelIds);
+      for (final assignment in existingAssignments) {
+        final channelId = assignment['content_id']?.toString() ?? '';
+        final packageId = assignment['package_id']?.toString() ?? '';
+        if (selectedPackages.containsKey(channelId) && packageId.isNotEmpty) {
+          selectedPackages[channelId]!.add(packageId);
+        }
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            backgroundColor: AppTheme.panel,
+            title: Text('مراجعة القنوات المكتشفة', style: TextStyle(color: AppTheme.primary)),
+            content: SizedBox(
+              width: 560,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'اكتشف شامفليكس ${channels.length} قناة. يمكنك تعديل الاسم واختيار أكثر من باقة لكل قناة.',
+                      style: TextStyle(color: AppTheme.secondaryText, fontSize: 12, height: 1.5),
+                    ),
+                    const SizedBox(height: 10),
+                    ...channels.map((channel) {
+                      final id = channel['id'].toString();
+                      final logo = channel['logo_url']?.toString() ?? '';
+                      return Card(
+                        color: AppTheme.background,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  if (logo.isNotEmpty)
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Image.network(
+                                        logo,
+                                        width: 42,
+                                        height: 42,
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) => Icon(Icons.live_tv, color: AppTheme.primary, size: 32),
+                                      ),
+                                    )
+                                  else
+                                    Icon(Icons.live_tv, color: AppTheme.primary, size: 32),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: nameControllers[id],
+                                      style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold),
+                                      decoration: const InputDecoration(
+                                        labelText: 'اسم القناة',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'الباقات (يمكن اختيار أكثر من باقة)',
+                                style: TextStyle(color: AppTheme.secondaryText, fontSize: 12),
+                              ),
+                              ..._channelPackages.map((package) {
+                                final packageId = package['id'].toString();
+                                return CheckboxListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  value: selectedPackages[id]!.contains(packageId),
+                                  activeColor: AppTheme.primary,
+                                  title: Text(
+                                    package['name'].toString(),
+                                    style: TextStyle(color: AppTheme.text, fontSize: 13),
+                                  ),
+                                  onChanged: (checked) => setDialogState(() {
+                                    if (checked == true) {
+                                      selectedPackages[id]!.add(packageId);
+                                    } else {
+                                      selectedPackages[id]!.remove(packageId);
+                                    }
+                                  }),
+                                );
+                              }),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('لاحقاً'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                style: FilledButton.styleFrom(backgroundColor: AppTheme.primary),
+                child: const Text('حفظ التعديلات والباقات'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirmed != true) {
+        for (final controller in nameControllers.values) {
+          controller.dispose();
+        }
+        return;
+      }
+
+      var assigned = 0;
+      var renamed = 0;
+      final automaticPackageIds = _channelPackages
+          .where((package) => (package['name']?.toString() ?? '').startsWith('قنوات تلقائية — '))
+          .map((package) => package['id'].toString())
+          .toSet();
+      final selectedPairs = <String>{};
+      for (final entry in selectedPackages.entries) {
+        final channelId = entry.key;
+        final newName = nameControllers[channelId]?.text.trim() ?? '';
+        final originalName = channels.firstWhere((channel) => channel['id'].toString() == channelId)['name']?.toString() ?? '';
+        if (newName.isNotEmpty && newName != originalName) {
+          await AuthService.client.from('channels').update({
+            'name': newName,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          }).eq('id', channelId);
+          renamed++;
+        }
+        for (final packageId in entry.value) {
+          selectedPairs.add('$channelId|$packageId');
+          await AuthService.client.from('content_package_items').upsert({
+            'package_id': packageId,
+            'content_type': 'channel',
+            'content_id': channelId,
+          }, onConflict: 'package_id,content_type,content_id', ignoreDuplicates: true);
+          assigned++;
+        }
+      }
+      for (final assignment in existingAssignments) {
+        final channelId = assignment['content_id']?.toString() ?? '';
+        final packageId = assignment['package_id']?.toString() ?? '';
+        if (channelId.isEmpty || packageId.isEmpty ||
+            automaticPackageIds.contains(packageId) ||
+            selectedPairs.contains('$channelId|$packageId')) continue;
+        await AuthService.client.from('content_package_items')
+            .delete()
+            .eq('content_type', 'channel')
+            .eq('content_id', channelId)
+            .eq('package_id', packageId);
+      }
+      for (final controller in nameControllers.values) {
+        controller.dispose();
+      }
+      if (mounted) {
+        _message('تم حفظ التعديلات: تغيير أسماء $renamed قناة وإسناد $assigned عضوية باقة');
+      }
+    } catch (error) {
+      if (mounted) _message('تم الاكتشاف، لكن تعذر فتح اختيار الباقات: $error', error: true);
     }
   }
 
@@ -518,14 +736,9 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       return;
     }
 
-    const availableCategories = <String>[
-      'عامة', 'رياضية', 'إخبارية', 'أفلام', 'أطفال',
-      'ترفيهية', 'دينية', 'وثائقية', 'موسيقى',
-    ];
     final pageUrls = grouped.keys.toList();
     final nameControllers = <String, TextEditingController>{};
-    final selectedCategories = <String, Set<String>>{};
-    final selectedPackages = <String, Set<String>>{};
+    final selectedPackageIds = <String, String?>{};
     final selectedPages = <String, bool>{};
     for (final pageUrl in pageUrls) {
       final pageEntries = grouped[pageUrl]!;
@@ -533,8 +746,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
           ? pageEntries.first['label'].toString().trim()
           : (Uri.tryParse(pageUrl)?.host ?? 'قناة جديدة');
       nameControllers[pageUrl] = TextEditingController(text: title);
-      selectedCategories[pageUrl] = <String>{'عامة'};
-      selectedPackages[pageUrl] = <String>{};
+      selectedPackageIds[pageUrl] = null;
       selectedPages[pageUrl] = true;
     }
     bool redistributionConfirmed = false;
@@ -586,8 +798,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
                   ...pageUrls.map((pageUrl) {
                     final pageEntries = grouped[pageUrl]!;
                     final isSelected = selectedPages[pageUrl] == true;
-                    final categories = selectedCategories[pageUrl]!;
-                    final packages = selectedPackages[pageUrl]!;
+                    final packageId = selectedPackageIds[pageUrl];
                     return Card(
                       color: AppTheme.background,
                       margin: const EdgeInsets.only(bottom: 10),
@@ -628,48 +839,34 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
                               onChanged: (_) => setDialogState(() {}),
                             ),
                             const SizedBox(height: 8),
-                            Text('التصنيفات (يمكن اختيار أكثر من تصنيف)',
-                              style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
-                            const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 2,
-                              children: availableCategories.map((category) => FilterChip(
-                                label: Text(category),
-                                selected: categories.contains(category),
-                                onSelected: !isSelected ? null : (value) => setDialogState(() {
-                                  if (value) {
-                                    categories.add(category);
-                                  } else {
-                                    categories.remove(category);
-                                  }
-                                }),
-                              )).toList(),
-                            ),
-                            if (_channelPackages.isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Text('الباقات (يمكن اختيار أكثر من باقة)',
-                                style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
-                              const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 2,
-                                children: _channelPackages.map((package) {
-                                  final id = package['id'].toString();
-                                  return FilterChip(
-                                    label: Text(package['name'].toString()),
-                                    selected: packages.contains(id),
-                                    onSelected: !isSelected ? null : (value) => setDialogState(() {
-                                      if (value) {
-                                        packages.add(id);
-                                      } else {
-                                        packages.remove(id);
-                                      }
-                                    }),
-                                  );
-                                }).toList(),
+                            DropdownButtonFormField<String?>(
+                              value: packageId,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'الباقة الخاصة بهذه القناة',
+                                isDense: true,
                               ),
-                            ],
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('بدون باقة'),
+                                ),
+                                ..._channelPackages.map((package) =>
+                                  DropdownMenuItem<String?>(
+                                    value: package['id'].toString(),
+                                    child: Text(
+                                      package['name'].toString(),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: !isSelected
+                                  ? null
+                                  : (value) => setDialogState(
+                                      () => selectedPackageIds[pageUrl] = value,
+                                    ),
+                            ),
                           ],
                         ),
                       ),
@@ -734,23 +931,6 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
 
     final selected = pageUrls.where((pageUrl) => selectedPages[pageUrl] == true).toList();
 
-    // Safety gate: the multi-category relation exists only in the isolated trial schema.
-    // Never create or modify channels on the production project when that schema is absent.
-    try {
-      await AuthService.client.from('channel_categories').select('channel_id').limit(1);
-    } catch (error) {
-      for (final controller in nameControllers.values) {
-        controller.dispose();
-      }
-      if (mounted) {
-        _message(
-          'لم يبدأ الاستيراد: قاعدة البيانات المتصلة لا تحتوي جدول التصنيفات المتعددة الخاص بالنسخة التجريبية. لم يتم حفظ أي قناة. اربط التطبيق بقاعدة الاختبار أولاً.',
-          error: true,
-        );
-      }
-      return;
-    }
-
     final sourceId = sourceIdForAdminWebsite(source);
     var importedChannels = 0;
     var addedServers = 0;
@@ -759,10 +939,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
     for (final pageUrl in selected) {
       final pageEntries = grouped[pageUrl]!;
       final channelName = nameControllers[pageUrl]!.text.trim();
-      final categories = selectedCategories[pageUrl]!.isEmpty
-          ? <String>['عامة']
-          : selectedCategories[pageUrl]!.toList();
-      final packages = selectedPackages[pageUrl]!.toList();
+      final packageId = selectedPackageIds[pageUrl];
       final logoUrl = pageEntries
           .map((entry) => entry['logoUrl']?.toString().trim() ?? '')
           .firstWhere((value) => value.isNotEmpty, orElse: () => '');
@@ -779,7 +956,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
           await AuthService.client.from('channels').update({
             'name': channelName,
             'name_en': channelName,
-            'category': categories.isNotEmpty ? categories.first : 'عامة',
+            'category': 'عامة',
             if (logoUrl.isNotEmpty) 'logo_url': logoUrl,
             'stream_url': pageEntries.first['url'].toString(),
             'is_live': true,
@@ -790,7 +967,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
           final inserted = await AuthService.client.from('channels').insert({
             'name': channelName,
             'name_en': channelName,
-            'category': categories.isNotEmpty ? categories.first : 'عامة',
+            'category': 'عامة',
             if (logoUrl.isNotEmpty) 'logo_url': logoUrl,
             'stream_url': pageEntries.first['url'].toString(),
             'is_live': true,
@@ -798,36 +975,6 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
             'external_source_key': stableChannelKey,
           }).select('id').single();
           channelId = inserted['id'].toString();
-        }
-
-        // Keep the relation table in sync with the categories selected for this channel.
-        final previousCategories = await AuthService.client
-            .from('channel_categories')
-            .select('category')
-            .eq('channel_id', channelId);
-        for (final previous in previousCategories) {
-          final previousName = previous['category']?.toString() ?? '';
-          if (previousName.isNotEmpty && !categories.contains(previousName)) {
-            await AuthService.client.from('channel_categories')
-                .delete()
-                .eq('channel_id', channelId)
-                .eq('category', previousName);
-          }
-        }
-
-        // Save every selected category in the trial-only relation table.
-        final categoryRows = categories.isEmpty
-            ? <Map<String, dynamic>>[]
-            : categories.map((category) => <String, dynamic>{
-                'channel_id': channelId,
-                'category': category,
-              }).toList();
-        if (categoryRows.isNotEmpty) {
-          await AuthService.client.from('channel_categories').upsert(
-            categoryRows,
-            onConflict: 'channel_id,category',
-            ignoreDuplicates: true,
-          );
         }
 
         for (var index = 0; index < pageEntries.length; index++) {
@@ -871,16 +1018,12 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
           addedServers++;
         }
 
-        if (packages.isNotEmpty) {
-          await AuthService.client.from('content_package_items').upsert(
-            packages.map((packageId) => <String, dynamic>{
-              'package_id': packageId,
-              'content_type': 'channel',
-              'content_id': channelId,
-            }).toList(),
-            onConflict: 'package_id,content_type,content_id',
-            ignoreDuplicates: true,
-          );
+        if (packageId != null && packageId.isNotEmpty) {
+          await AuthService.client.from('content_package_items').upsert({
+            'package_id': packageId,
+            'content_type': 'channel',
+            'content_id': channelId,
+          }, onConflict: 'package_id,content_type,content_id', ignoreDuplicates: true);
         }
         importedChannels++;
       } catch (error) {
@@ -1041,7 +1184,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
               child: Row(
                 children: [
-                  Expanded(child: Text(_lastStatus(source), style: TextStyle(color: source['last_error'] == null ? muted : Colors.orangeAccent, fontSize: 11))),
+                  Expanded(child: Text(_lastStatus(source), style: TextStyle(color: _lastStatusColor(source, muted), fontSize: 11))),
                   if (isWebsite && AuthService.isOwner)
                     IconButton(
                       tooltip: 'تسجيل الدخول واستيراد القنوات',
@@ -1066,12 +1209,24 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
   }
 
   String _lastStatus(Map<String, dynamic> source) {
+    final state = source['last_status']?.toString() ?? '';
     final error = source['last_error']?.toString();
-    if (error != null && error.isNotEmpty) return 'آخر فحص: فشل — $error';
+    if (state == 'running') return 'الحالة: قيد الفحص بالخلفية';
+    if (error != null && error.isNotEmpty) return 'الحالة: فشل — $error';
     final checked = DateTime.tryParse(source['last_checked_at']?.toString() ?? '');
     if (checked == null) return 'بانتظار أول مزامنة';
     final count = source['last_entry_count'] ?? 0;
-    return 'آخر فحص: ${checked.toLocal()} • $count قناة مطابقة';
+    final label = state == 'updated' ? 'تم التحديث' : state == 'no_new' ? 'تم الفحص' : 'آخر فحص';
+    return '$label: ${checked.toLocal()} • $count قناة مطابقة';
+  }
+
+  Color _lastStatusColor(Map<String, dynamic> source, Color muted) {
+    switch (source['last_status']?.toString()) {
+      case 'running': return Colors.blueAccent;
+      case 'updated': return Colors.green;
+      case 'failed': return Colors.orangeAccent;
+      default: return muted;
+    }
   }
 
   Future<void> _showAddWebsiteDialog() async {
@@ -1100,14 +1255,11 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
                 textDirection: TextDirection.ltr, style: TextStyle(color: AppTheme.text),
                 decoration: const InputDecoration(labelText: 'رابط الموقع', hintText: 'https://example.com')),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String?>(
-                value: _websitePackageId, decoration: const InputDecoration(labelText: 'الباقة المستهدفة'),
-                items: [
-                  const DropdownMenuItem<String?>(value: null, child: Text('تصنيف تلقائي حسب البلد والفئة')),
-                  ..._channelPackages.map((p) => DropdownMenuItem<String?>(
-                    value: p['id'].toString(), child: Text(p['name'].toString(), overflow: TextOverflow.ellipsis))),
-                ],
-                onChanged: (value) => setDialogState(() => _websitePackageId = value),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: AppTheme.background, borderRadius: BorderRadius.circular(10)),
+                child: Text('بعد الاكتشاف ستختار باقة مستقلة لكل قناة، دون تصنيفات أو فتح صفحات القنوات يدوياً.',
+                  style: TextStyle(color: AppTheme.secondaryText, fontSize: 11, height: 1.4)),
               ),
               const SizedBox(height: 12),
               Container(

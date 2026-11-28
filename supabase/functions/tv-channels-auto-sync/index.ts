@@ -1,4 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
 type PlaylistSource = {
   id: string; name: string; url: string; dbId: string;
@@ -191,7 +194,7 @@ function extinfNameSeparator(line: string): number {
 }
 
 function parseM3u(text: string, sourceId: string, sourceName: string) {
-  const result: Array<{sourceId:string;sourceName:string;key:string;name:string;nameEn:string;tvgId:string;logo:string;category:string;url:string;position:number;tvgLanguage:string;tvgCountry:string;groupTitle:string}> = [];
+  const result: Array<{sourceId:string;sourceName:string;key:string;name:string;nameEn:string;tvgId:string;logo:string;category:string;url:string;position:number;tvgLanguage:string;tvgCountry:string;groupTitle:string;pageUrl?:string;referer?:string;origin?:string}> = [];
   let pending: Record<string,string> | null = null;
   let displayName = "";
   let position = 0;
@@ -312,6 +315,87 @@ async function fetchPlaylist(source: PlaylistSource, db: any) {
   return entries;
 }
 
+function collectAloulaImageUrls(...roots: any[]): string[] {
+  const found: string[] = [];
+  const seen = new Set<any>();
+  const imageKey = /logo|image|thumbnail|poster|icon|picture|artwork|avatar|cover/i;
+  const visit = (value: any, key = "", depth = 0, inheritedImageContext = false) => {
+    if (value == null || depth > 7) return;
+    const isImageContext = inheritedImageContext || imageKey.test(key);
+    if (typeof value === "string") {
+      const raw = value.trim();
+      if (isImageContext && (/^https?:\/\//i.test(raw) || /^\/(?!\/)/.test(raw) || /^\.\.?\//.test(raw))) found.push(raw);
+      return;
+    }
+    if (typeof value !== "object" || seen.has(value)) return;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, key, depth + 1, isImageContext);
+      return;
+    }
+    for (const [childKey, childValue] of Object.entries(value)) {
+      visit(childValue, childKey, depth + 1, isImageContext);
+    }
+  };
+  for (const root of roots) visit(root);
+  return [...new Set(found)];
+}
+
+async function fetchAloulaChannelLogo(channel: any, channelId: unknown): Promise<string> {
+  const slug = clean(channel?.url || "").replace(/^\/+|\/+$/g, "");
+  if (!slug || !/^[a-z0-9-]+$/i.test(slug)) return "";
+  try {
+    // The public Aloula channel API exposes stream metadata but not channel artwork.
+    // Its official channel page contains the image metadata used by the website.
+    const pageUrl = new URL(
+      "/en/channel/" + encodeURIComponent(String(channelId)) + "/" + encodeURIComponent(slug),
+      "https://aloula.sba.sa",
+    );
+    const { finalUrl, body } = await fetchWebsitePage(pageUrl.toString());
+    const candidates: string[] = [];
+    for (const match of body.matchAll(/<meta\b[^>]*>/gi)) {
+      const attrs = parseAttrs(match[0]);
+      const key = String(attrs.property || attrs.name || "").toLowerCase();
+      if (["og:image", "og:image:url", "twitter:image", "twitter:image:src"].includes(key) && attrs.content) {
+        candidates.push(attrs.content);
+      }
+    }
+    for (const match of body.matchAll(/<link\b[^>]*>/gi)) {
+      const attrs = parseAttrs(match[0]);
+      if (String(attrs.rel || "").toLowerCase().split(/\s+/).includes("image_src") && attrs.href) {
+        candidates.push(attrs.href);
+      }
+    }
+    for (const match of body.matchAll(/<img\b[^>]*>/gi)) {
+      const attrs = parseAttrs(match[0]);
+      const hint = (attrs.alt || "") + " " + (attrs.class || "") + " " + (attrs.id || "");
+      if (/logo|channel|قناة|sbc|saudia|sports|quran|radio/i.test(hint)) {
+        candidates.push(attrs.src || attrs["data-src"] || attrs["data-original"] || attrs["data-lazy-src"] || "");
+        const srcset = attrs.srcset || attrs["data-srcset"] || "";
+        if (srcset) candidates.push(srcset.split(",")[0].trim().split(/\s+/)[0]);
+      }
+    }
+    // Also inspect image URLs embedded in the page's hydration JSON.
+    for (const match of body.matchAll(/["'](?:logo|logo_url|image|image_url|thumbnail|thumbnail_url|channel_logo)["']\s*:\s*["']([^"']+)["']/gi)) {
+      candidates.push(match[1]);
+    }
+    for (const rawValue of candidates) {
+      const raw = decodeWebsiteText(rawValue);
+      if (!raw || raw.startsWith("data:")) continue;
+      try {
+        const imageUrl = new URL(raw, finalUrl);
+        if (imageUrl.protocol === "https:" && !imageUrl.username && !imageUrl.password) {
+          await validatePublicPlaylistUrl(imageUrl);
+          return imageUrl.toString();
+        }
+      } catch {}
+    }
+  } catch {
+    // Missing artwork must not prevent an otherwise valid live channel from syncing.
+  }
+  return "";
+}
+
 async function fetchWebsitePage(url: string): Promise<{ finalUrl: URL; body: string }> {
   let current = new URL(url);
   let response: Response | null = null;
@@ -352,53 +436,145 @@ async function fetchGenericWebsite(source: PlaylistSource) {
   if (/\.(?:m3u8?|mpd)$/i.test(sourceUri.pathname)) {
     throw new Error("This is a playlist URL, not a website page; add it as an M3U source");
   }
-  const { finalUrl, body } = await fetchWebsitePage(source.url);
-  const titleMatch = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i) ||
-    body.match(/property=["']og:title["'][^>]*content=["']([^"']+)/i);
-  const pageTitle = titleMatch ? decodeWebsiteText(titleMatch[1]).slice(0, 100) : source.name;
-  const candidates = new Set<string>();
-  const patterns = [
-    /(?:href|src|data-src|data-hls|data-stream)\s*=\s*["']([^"']+)["']/gi,
-    /https?:\/\/[^"'\s<>\\]+/gi,
+
+  // Crawl only public pages on the exact source host. This discovers channel
+  // landing pages automatically without asking an admin to open them one by one.
+  const visited = new Set<string>();
+  const queue: Array<{url:string; hintedName:string; hintedLogo:string}> = [
+    {url: source.url, hintedName: "", hintedLogo: ""},
   ];
-  for (const pattern of patterns) {
-    for (const match of body.matchAll(pattern)) {
-      const raw = decodeWebsiteText(match[1] ?? match[0]).replace(/[),;\]}]+$/g, "");
+  const channelStreams = new Map<string, {
+    pageUrl:string; name:string; logo:string; streams:Set<string>;
+  }>();
+  const MAX_PAGES = 30;
+  const MAX_LINKS_PER_PAGE = 80;
+  const MAX_STREAMS_PER_CHANNEL = 12;
+
+  const safePageUrl = (raw: string, base: URL): string | null => {
+    try {
+      const u = new URL(raw, base);
+      if (u.protocol !== "https:" || u.hostname.toLowerCase() !== sourceUri.hostname.toLowerCase() ||
+          u.username || u.password || /\.(?:m3u8?|mpd|mp4|ts)$/i.test(u.pathname)) return null;
+      u.hash = "";
+      // Avoid crawling logout, account, search and unbounded query variants.
+      if (/(?:logout|log-out|signout|login|signin|register|account|profile|search|api|wp-admin)/i.test(u.pathname)) return null;
+      u.search = "";
+      return u.toString();
+    } catch { return null; }
+  };
+
+  const stripHtml = (value: string) => decodeWebsiteText(value.replace(/<[^>]*>/g, " "))
+    .replace(/[\u0000-\u001f]/g, " ").slice(0, 100);
+
+  while (queue.length && visited.size < MAX_PAGES) {
+    const item = queue.shift()!;
+    const normalized = safePageUrl(item.url, sourceUri);
+    if (!normalized || visited.has(normalized)) continue;
+    visited.add(normalized);
+
+    let page: {finalUrl:URL;body:string};
+    try { page = await fetchWebsitePage(normalized); } catch { continue; }
+    const body = page.body;
+    const titleMatch = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i) ||
+      body.match(/property=["']og:title["'][^>]*content=["']([^"']+)/i);
+    const title = item.hintedName || (titleMatch ? stripHtml(titleMatch[1]) : source.name);
+    const logoMatch = body.match(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]+content=["']([^"']+)["']/i) ||
+      body.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i);
+    let logo = item.hintedLogo || "";
+    if (!logo && logoMatch) {
       try {
-        const resolved = new URL(raw, finalUrl);
-        const safe = safeStreamUrl(resolved.toString());
-        if (safe && /\.(?:m3u8|mpd)$/i.test(new URL(safe).pathname)) candidates.add(safe);
+        const candidate = new URL(decodeWebsiteText(logoMatch[1]), page.finalUrl);
+        if (candidate.protocol === "https:" && candidate.hostname.toLowerCase() === sourceUri.hostname.toLowerCase()) logo = candidate.toString();
       } catch {}
-      if (candidates.size >= 40) break;
     }
-    if (candidates.size >= 40) break;
+
+    const candidates = new Set<string>();
+    const patterns = [
+      /(?:href|src|data-src|data-hls|data-stream|content)=["']([^"']+)["']/gi,
+      /https?:\/\/[^"'\s<>\\]+/gi,
+    ];
+    for (const pattern of patterns) {
+      for (const match of body.matchAll(pattern)) {
+        const raw = decodeWebsiteText(match[1] ?? match[0]).replace(/[),;\]}]+$/g, "");
+        try {
+          const resolved = new URL(raw, page.finalUrl);
+          const safe = safeStreamUrl(resolved.toString());
+          if (safe && /\.(?:m3u8|mpd)$/i.test(new URL(safe).pathname)) candidates.add(safe);
+        } catch {}
+        if (candidates.size >= MAX_STREAMS_PER_CHANNEL) break;
+      }
+      if (candidates.size >= MAX_STREAMS_PER_CHANNEL) break;
+    }
+
+    if (candidates.size) {
+      const channelName = stripHtml(title).replace(/\s*[|•-]\s*.+$/, "").trim() || source.name;
+      const key = canonicalKey("", channelName, source.id);
+      const current = channelStreams.get(key) || {
+        pageUrl: page.finalUrl.toString(), name: channelName, logo, streams: new Set<string>(),
+      };
+      if (!current.logo && logo) current.logo = logo;
+      for (const stream of candidates) {
+        try {
+          await validatePublicPlaylistUrl(new URL(stream));
+          current.streams.add(stream);
+        } catch {}
+      }
+      channelStreams.set(key, current);
+    }
+
+    // Discover linked channel pages from semantic navigation/card links.
+    // Only same-host HTML pages are queued; arbitrary third-party URLs are ignored.
+    const linkPattern = /<a\b([^>]*?)href=["']([^"']+)["']([^>]*)>([\s\S]*?)<\/a>/gi;
+    let links = 0;
+    for (const match of body.matchAll(linkPattern)) {
+      if (links >= MAX_LINKS_PER_PAGE || queue.length + visited.size >= MAX_PAGES * 3) break;
+      const href = match[2];
+      const attrs = match[1] + " " + match[3];
+      const linkText = stripHtml(match[4] || attrs.match(/(?:title|aria-label)=["']([^"']+)/i)?.[1] || "");
+      const image = match[4].match(/<img\b[^>]*(?:src|data-src)=["']([^"']+)["']/i)?.[1] || "";
+      const resolved = safePageUrl(href, page.finalUrl);
+      if (!resolved || visited.has(resolved) || queue.some(x => x.url === resolved)) continue;
+      // Favor links that look like channel/live pages and avoid generic site chrome.
+      const signal = /live|channel|tv|watch|قناة|مباشر|البث|القنوات/i.test(href + " " + linkText + " " + attrs);
+      if (!signal && links > 12) continue;
+      let hintedLogo = "";
+      if (image) {
+        try {
+          const imageUrl = new URL(decodeWebsiteText(image), page.finalUrl);
+          if (imageUrl.protocol === "https:" && imageUrl.hostname.toLowerCase() === sourceUri.hostname.toLowerCase()) hintedLogo = imageUrl.toString();
+        } catch {}
+      }
+      queue.push({url:resolved, hintedName:linkText, hintedLogo});
+      links++;
+    }
   }
+
   const entries: ReturnType<typeof parseM3u> = [];
   let position = 0;
-  for (const streamUrl of candidates) {
-    try {
-      await validatePublicPlaylistUrl(new URL(streamUrl));
-    } catch {
-      continue;
+  for (const channel of channelStreams.values()) {
+    for (const streamUrl of channel.streams) {
+      entries.push({
+        sourceId: source.id,
+        sourceName: source.name,
+        key: canonicalKey("", channel.name, source.id),
+        name: channel.name,
+        nameEn: channel.name,
+        tvgId: "",
+        logo: channel.logo,
+        category: categoryOf("", channel.name),
+        url: streamUrl,
+        position: position++,
+        tvgLanguage: "",
+        tvgCountry: "",
+        groupTitle: "",
+        pageUrl: channel.pageUrl,
+        referer: channel.pageUrl,
+        origin: new URL(channel.pageUrl).origin,
+      });
     }
-    entries.push({
-      sourceId: source.id,
-      sourceName: source.name,
-      key: canonicalKey("", pageTitle, source.id),
-      name: pageTitle,
-      nameEn: pageTitle,
-      tvgId: "",
-      logo: "",
-      category: categoryOf("", pageTitle),
-      url: streamUrl,
-      position: position++,
-      tvgLanguage: "",
-      tvgCountry: "",
-      groupTitle: "",
-    });
   }
   if (!entries.length) {
-    throw new Error("Website page contains no supported public direct HLS/DASH stream links");
+    throw new Error("No public channel pages with direct HLS/DASH streams were discovered on this website");
   }
   return entries;
 }
@@ -407,6 +583,7 @@ async function fetchAloulaWebsite(source: PlaylistSource) {
   const pageUrl = new URL(source.url);
   if (!/(^|\.)aloula\.(?:sba\.sa|sa)$/i.test(pageUrl.hostname) ||
       !(pageUrl.pathname === "/" || pageUrl.pathname === "" ||
+        /^\/(?:[a-z]{2}\/)?live\/?$/i.test(pageUrl.pathname) ||
         /^\/(?:[a-z]{2}\/)?live\/[^/]+\/?$/i.test(pageUrl.pathname))) {
     throw new Error("Aloula adapter accepts the official website root or official live-channel pages");
   }
@@ -457,6 +634,19 @@ async function fetchAloulaWebsite(source: PlaylistSource) {
       await validatePublicPlaylistUrl(new URL(safeUrl));
       const title = clean(channel.title || channel.name || source.name).slice(0, 100);
       if (!title) return null;
+      // Walk nested channel/player payloads because Aloula's image fields vary by channel.
+      const imageCandidates = collectAloulaImageUrls(channel, playerData);
+      let logoFromApi = "";
+      for (const raw of imageCandidates) {
+        try {
+          const imageUrl = new URL(raw, "https://www.aloula.sa/");
+          if (imageUrl.protocol !== "https:" || imageUrl.username || imageUrl.password) continue;
+          await validatePublicPlaylistUrl(imageUrl);
+          logoFromApi = imageUrl.toString();
+          break;
+        } catch {}
+      }
+      const logo = logoFromApi || await fetchAloulaChannelLogo(channel, channelId);
       return {
         sourceId: source.id,
         sourceName: source.name,
@@ -464,7 +654,7 @@ async function fetchAloulaWebsite(source: PlaylistSource) {
         name: title,
         nameEn: title,
         tvgId: String(channel.id || ""),
-        logo: "",
+        logo,
         category: categoryOf("قنوات سعودية", title),
         url: safeUrl,
         position,
@@ -743,9 +933,23 @@ async function setBuiltinImportEnabled(db: any, enabled: boolean) {
   return { enabled: true, sync };
 }
 
-async function syncChannels(db: any) {
+async function playlistFingerprint(entries: Array<{name:string;url:string;category:string;tvgId:string;groupTitle:string;logo:string}>): Promise<string> {
+  const canonical = entries
+    .map(entry => JSON.stringify([
+      clean(entry.name), entry.url, clean(entry.category), clean(entry.tvgId),
+      clean(entry.groupTitle), entry.logo,
+    ]))
+    .sort()
+    .join("\n");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  return Array.from(new Uint8Array(digest))
+    .map(byte => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function syncChannels(db: any, runId?: string) {
   const { data: allSourceRows, error: sourceLookupError } = await db.from("tv_channel_sources")
-    .select("id,name,playlist_url,source_key,is_builtin,is_active,source_type,xtream_server_url,xtream_username,xtream_password,playlist_storage_path")
+    .select("id,name,playlist_url,source_key,is_builtin,is_active,source_type,xtream_server_url,xtream_username,xtream_password,playlist_storage_path,last_content_hash")
     .order("created_at", { ascending: true });
   if (sourceLookupError) throw new Error("TV source lookup: " + JSON.stringify(sourceLookupError));
   const builtinEnabled = await getBuiltinImportEnabled(db);
@@ -796,6 +1000,14 @@ async function syncChannels(db: any) {
   const pausedSourceIds = (allSourceRows || [])
     .filter((row: any) => row.is_active !== true || (row.is_builtin === true && !builtinEnabled))
     .map((row: any) => sourceIdForRow(row));
+  const startedAt = new Date().toISOString();
+  const activeDbIds = sources.map(source => source.dbId).filter(Boolean);
+  if (activeDbIds.length) {
+    const runningUpdate: Record<string,unknown> = {last_status:"running",last_started_at:startedAt};
+    if (runId) runningUpdate.last_run_id = runId;
+    const {error:runningError} = await db.from("tv_channel_sources").update(runningUpdate).in("id",activeDbIds);
+    if (runningError) throw new Error("TV source start status update: " + JSON.stringify(runningError));
+  }
   if (pausedSourceIds.length) {
     const { error } = await db.from("playback_servers")
       .update({ is_active: false })
@@ -847,9 +1059,21 @@ async function syncChannels(db: any) {
   const checkedAt = new Date().toISOString();
   for (const result of settledSources) {
     if (!result.source.dbId) continue;
-    const status = result.status === "fulfilled"
-      ? { last_checked_at: checkedAt, last_error: null, last_entry_count: result.source.isBuiltin ? result.entries.filter(isArabicOrTurkishChannel).length : result.entries.length }
-      : { last_checked_at: checkedAt, last_error: String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 1000) };
+    const effectiveEntries = result.status === "fulfilled"
+      ? (result.source.isBuiltin ? result.entries.filter(isArabicOrTurkishChannel) : result.entries)
+      : [];
+    const entryCount = result.status === "fulfilled" ? effectiveEntries.length : null;
+    const previousHash = String((allSourceRows || []).find((row: any) => String(row.id) === result.source.dbId)?.last_content_hash || "");
+    const fingerprint = result.status === "fulfilled" ? await playlistFingerprint(effectiveEntries) : null;
+    const contentChanged = fingerprint !== null &&
+      (previousHash ? fingerprint !== previousHash : effectiveEntries.length > 0);
+    const status: Record<string,unknown> = result.status === "fulfilled"
+      ? { last_checked_at: checkedAt, last_error: null, last_entry_count: entryCount,
+          last_content_hash: fingerprint, last_status: contentChanged ? "updated" : "no_new" }
+      : { last_checked_at: checkedAt, last_error: String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 1000),
+          last_status: "failed" };
+    if (runId) status.last_run_id = runId;
+    status.last_finished_at = checkedAt;
     const { error } = await db.from("tv_channel_sources").update({ ...status, updated_at: checkedAt }).eq("id", result.source.dbId);
     if (error) throw new Error("TV source status update: " + JSON.stringify(error));
   }
@@ -908,6 +1132,7 @@ async function syncChannels(db: any) {
     const uniqueStreams = [...new Map(entries.map(e => [e.sourceId + "|" + e.url,e])).values()];
     const preferred = uniqueStreams.find(x => x.sourceId === "iptv-org") ||
       uniqueStreams.find(x => x.sourceId === "nexus") || uniqueStreams[0];
+    const preferredLogo = uniqueStreams.find(x => typeof x.logo === "string" && x.logo.trim())?.logo || preferred.logo || "";
     const categoryCounts = new Map<string,number>();
     for (const e of uniqueStreams) categoryCounts.set(e.category,(categoryCounts.get(e.category)||0)+1);
     const category = [...categoryCounts.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0] || "عامة";
@@ -917,14 +1142,18 @@ async function syncChannels(db: any) {
     const existing = byExternalKey.get(key) || byCanonicalName.get(key) || null;
     const assignedId = existing?.id && !assignedChannelIds.has(existing.id) ? existing.id : crypto.randomUUID();
     assignedChannelIds.add(assignedId);
+    // Keep an admin-edited display name when it differs from the imported source name.
+    // name_en remains the source-derived name, so the override survives future sync runs.
+    const hasDisplayNameOverride = !!existing?.name && !!existing?.name_en &&
+      String(existing.name).trim() !== String(existing.name_en).trim();
     const channelRow: Record<string,unknown> = {
       id: assignedId,
-      name: channelName,
-      name_en: baseChannelName(preferred.name),
+      name: hasDisplayNameOverride ? String(existing.name) : channelName,
+      name_en: hasDisplayNameOverride ? String(existing.name_en) : baseChannelName(preferred.name),
       aliases,
       category,
       stream_url: preferred.url,
-      logo_url: preferred.logo || null,
+      logo_url: preferredLogo || null,
       is_live: true,
       is_published: true,
       external_source_key: key,
@@ -945,6 +1174,9 @@ async function syncChannels(db: any) {
         source_failures: 0,
         is_active: true,
         ...(websitePlaybackHeaders.get(stream.sourceId) || {}),
+        ...(stream.pageUrl ? { source_page_url: stream.pageUrl } : {}),
+        ...(stream.referer ? { referer: stream.referer } : {}),
+        ...(stream.origin ? { origin: stream.origin } : {}),
         sort_order: stream.sourceId === "iptv-org" ? 0 : stream.sourceId === "nexus" ? 1 : 2,
       });
     }
@@ -1017,6 +1249,12 @@ async function syncChannels(db: any) {
   const memberships = new Map<string,Set<string>>();
   for (const [key, entries] of grouped) {
     const uniqueStreams = [...new Map(entries.map(e => [e.sourceId + "|" + e.url,e])).values()];
+    // Website-imported channels receive only the package selected by the owner
+    // in the per-channel review dialog; do not auto-assign country/category packages.
+    if (uniqueStreams.every(e => e.sourceId.startsWith("website:"))) {
+      memberships.set(key, new Set<string>());
+      continue;
+    }
     const category = categoryByKey.get(key) || "عامة";
     const labels = new Set<string>();
     const country = uniqueStreams.map(countryPackageLabel).find(label => label !== "قنوات عربية متنوعة") || "قنوات عربية متنوعة";
@@ -1205,6 +1443,33 @@ Deno.serve(async (req: Request) => {
         return json({ error: "Admin authorization and a boolean enabled value are required" }, 403);
       }
       return json({ ok: true, mode: "set-builtin-import", result: await setBuiltinImportEnabled(db, body.enabled) });
+    }
+    if (body.mode === "sync-background") {
+      if (!adminAuthorized || typeof body.run_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.run_id)) {
+        return json({ error: "Admin authorization and a valid run_id are required" }, 403);
+      }
+      const runId = body.run_id;
+      EdgeRuntime.waitUntil((async () => {
+        try {
+          await syncChannels(db, runId);
+          const {data:failedSources,error:statusError} = await db.from("tv_channel_sources")
+            .select("id").eq("last_run_id",runId).eq("last_status","failed").limit(1);
+          await db.from("content_monitor_runs").update({
+            channels_done:true,
+            channels_error:statusError ? statusError.message : ((failedSources || []).length ? "بعض مصادر القنوات لم تنجح في المزامنة؛ راجع حالة كل مصدر" : null),
+          }).eq("id",runId);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "تعذرت مزامنة مصادر القنوات";
+          const finishedAt = new Date().toISOString();
+          await db.from("tv_channel_sources").update({
+            last_status:"failed",last_error:message,last_finished_at:finishedAt,
+          }).eq("last_run_id",runId).eq("last_status","running");
+          await db.from("content_monitor_runs").update({
+            channels_done:true,channels_error:message,
+          }).eq("id",runId);
+        }
+      })());
+      return json({ ok: true, mode: "sync-background", run_id: runId, status: "running" }, 202);
     }
     return json({ ok: true, mode: "sync", result: await syncChannels(db) });
   } catch (error) {
