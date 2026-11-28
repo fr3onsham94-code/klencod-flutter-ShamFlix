@@ -66,7 +66,7 @@ create policy "Admins can view content monitor runs"
   using (public.is_app_admin());
 
 -- Run bounded batches every two minutes; each source still respects its own 15-minute interval.
-do $
+do $do$
 declare
   scheduled_job record;
 begin
@@ -85,7 +85,7 @@ begin
       perform cron.alter_job(scheduled_job.jobid, schedule := '*/2 * * * *');
     end if;
   end loop;
-end $;
+end $do$;
 
 create or replace function public.finish_content_monitor_run_when_complete()
 returns trigger
