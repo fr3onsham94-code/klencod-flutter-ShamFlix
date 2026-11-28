@@ -309,7 +309,7 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                             final lastError = item['last_error']?.toString() ?? '';
                             final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
                             final savedInterval = int.tryParse(item['check_interval_minutes']?.toString() ?? '') ?? 15;
-                            final interval = [30, 60, 180, 360, 720, 1440].contains(savedInterval) ? savedInterval : 60;
+                            final interval = [15, 30, 60, 180, 360, 720, 1440].contains(savedInterval) ? savedInterval : 15;
                             return Card(
                               color: panel, margin: const EdgeInsets.only(bottom: 10),
                               child: Padding(
