@@ -933,9 +933,23 @@ async function setBuiltinImportEnabled(db: any, enabled: boolean) {
   return { enabled: true, sync };
 }
 
+async function playlistFingerprint(entries: Array<{name:string;url:string;category:string;tvgId:string;groupTitle:string;logo:string}>): Promise<string> {
+  const canonical = entries
+    .map(entry => JSON.stringify([
+      clean(entry.name), entry.url, clean(entry.category), clean(entry.tvgId),
+      clean(entry.groupTitle), entry.logo,
+    ]))
+    .sort()
+    .join("\n");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  return Array.from(new Uint8Array(digest))
+    .map(byte => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 async function syncChannels(db: any, runId?: string) {
   const { data: allSourceRows, error: sourceLookupError } = await db.from("tv_channel_sources")
-    .select("id,name,playlist_url,source_key,is_builtin,is_active,source_type,xtream_server_url,xtream_username,xtream_password,playlist_storage_path")
+    .select("id,name,playlist_url,source_key,is_builtin,is_active,source_type,xtream_server_url,xtream_username,xtream_password,playlist_storage_path,last_content_hash")
     .order("created_at", { ascending: true });
   if (sourceLookupError) throw new Error("TV source lookup: " + JSON.stringify(sourceLookupError));
   const builtinEnabled = await getBuiltinImportEnabled(db);
@@ -1045,12 +1059,17 @@ async function syncChannels(db: any, runId?: string) {
   const checkedAt = new Date().toISOString();
   for (const result of settledSources) {
     if (!result.source.dbId) continue;
-    const entryCount = result.status === "fulfilled"
-      ? (result.source.isBuiltin ? result.entries.filter(isArabicOrTurkishChannel).length : result.entries.length)
-      : null;
+    const effectiveEntries = result.status === "fulfilled"
+      ? (result.source.isBuiltin ? result.entries.filter(isArabicOrTurkishChannel) : result.entries)
+      : [];
+    const entryCount = result.status === "fulfilled" ? effectiveEntries.length : null;
+    const previousHash = String((allSourceRows || []).find((row: any) => String(row.id) === result.source.dbId)?.last_content_hash || "");
+    const fingerprint = result.status === "fulfilled" ? await playlistFingerprint(effectiveEntries) : null;
+    const contentChanged = fingerprint !== null &&
+      (previousHash ? fingerprint !== previousHash : effectiveEntries.length > 0);
     const status: Record<string,unknown> = result.status === "fulfilled"
       ? { last_checked_at: checkedAt, last_error: null, last_entry_count: entryCount,
-          last_status: (entryCount || 0) > 0 ? "updated" : "no_new" }
+          last_content_hash: fingerprint, last_status: contentChanged ? "updated" : "no_new" }
       : { last_checked_at: checkedAt, last_error: String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 1000),
           last_status: "failed" };
     if (runId) status.last_run_id = runId;
