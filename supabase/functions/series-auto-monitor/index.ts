@@ -303,7 +303,10 @@ Deno.serve(async (req: Request) => {
     if (!force && last && now-last < interval) return;
     processedSeriesMonitors++;
     const startedAt = new Date().toISOString();
-    await db.from("series_source_monitors").update({last_status:"running",last_started_at:startedAt,last_error:null}).eq("id",monitor.id);
+    await db.from("series_source_monitors").update({
+      last_status:"running",last_started_at:startedAt,last_error:null,
+      ...(runId ? {last_run_id:runId} : {}),
+    }).eq("id",monitor.id);
     let added = 0; let errorMessage: string | null = null;
     try {
       const source = validateUrl(monitor.source_url);
@@ -412,7 +415,10 @@ Deno.serve(async (req: Request) => {
     const interval=Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
     if(!force&&last&&now-last<interval)continue;
     const startedAt = new Date().toISOString();
-    await db.from("series_section_monitors").update({last_status:"running",last_started_at:startedAt,last_error:null}).eq("id",monitor.id);
+    await db.from("series_section_monitors").update({
+      last_status:"running",last_started_at:startedAt,last_error:null,
+      ...(runId ? {last_run_id:runId} : {}),
+    }).eq("id",monitor.id);
     let added=0,errorMessage:string|null=null;
     try{
       const source=validateUrl(monitor.source_url),cards=new Map<string,{url:string;title:string;poster:string}>(),visited=new Set<string>();
@@ -585,9 +591,15 @@ Deno.serve(async (req: Request) => {
       }).then(async response => {
         if (!response.ok) throw new Error("Series monitor continuation HTTP " + response.status);
       }).catch(async error => {
-        await db.from("content_monitor_runs").update({
-          series_done:true,series_error:error instanceof Error ? error.message : "تعذر متابعة فحص المسلسلات",
-        }).eq("id",runId);
+        const message = error instanceof Error ? error.message : "تعذر متابعة فحص المسلسلات";
+        const finishedAt = new Date().toISOString();
+        await Promise.all([
+          db.from("series_source_monitors").update({last_status:"failed",last_error:message,last_finished_at:finishedAt})
+            .eq("last_run_id",runId).eq("last_status","running"),
+          db.from("series_section_monitors").update({last_status:"failed",last_error:message,last_finished_at:finishedAt})
+            .eq("last_run_id",runId).eq("last_status","running"),
+        ]);
+        await db.from("content_monitor_runs").update({series_done:true,series_error:message}).eq("id",runId);
       }));
     } else {
       await db.from("content_monitor_runs").update({
