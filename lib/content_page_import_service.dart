@@ -4,6 +4,15 @@ import 'package:http/http.dart' as http;
 
 import 'stream_source_detector.dart';
 
+/// Raised when a URL resolves to an authentication or site landing page,
+/// rather than an actual movie or series detail page.
+class ContentPageNotImportableException implements Exception {
+  const ContentPageNotImportableException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 /// Generic metadata importer for public movie/series pages.
 ///
 /// Reads public page metadata and visible direct-media/iframe candidates.
@@ -13,7 +22,67 @@ class ContentPageImportService {
   static const int _maxHtmlBytes = 2 * 1024 * 1024;
   static const int _maxRedirects = 4;
 
+  /// Rejects login/account routes and generic home pages before they can be
+  /// mistaken for a movie or series. The title check also catches sites that
+  /// redirect a detail URL to their login page without changing the URL.
+  static bool isRejectedContentPage(String rawUrl, {String? title}) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null) return false;
+    final path = uri.path.toLowerCase();
+    final isAkwam = _isAkwamHost(uri.host);
+    final authPath = RegExp(
+      r'/(?:login|log-in|signin|sign-in|auth|authentication|register|signup|forgot-password|password-reset)(?:/|$)',
+      caseSensitive: false,
+    ).hasMatch(path);
+    if (authPath) return true;
+    if (path.isEmpty || path == '/') return true;
+
+    final cleanTitle = (title ?? '').toLowerCase()
+        .replaceAll('أ', 'ا').replaceAll('إ', 'ا').replaceAll('آ', 'ا')
+        .replaceAll(RegExp(r'[|:،,._–—-]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ').trim();
+    final loginTitle = RegExp(
+      r'(?:تسجيل\s*الدخول|تسجيل\s*دخول|يرجى\s*تسجيل\s*الدخول|login|sign\s*in|log\s*in)',
+      caseSensitive: false,
+    ).hasMatch(cleanTitle);
+    if (loginTitle && isAkwam) return true;
+
+    if (isAkwam) {
+      final homePath = RegExp(
+        r'^/(?:home|index(?:\.php)?)?/?$',
+        caseSensitive: false,
+      ).hasMatch(path);
+      if (homePath) return true;
+      final brandOnlyTitle = cleanTitle
+          .replaceAll('akwam', '')
+          .replaceAll('اكوام', '')
+          .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff]+'), '');
+      if (brandOnlyTitle.isEmpty ||
+          const {'الرئيسية', 'الصفحةالرئيسية', 'home', 'homepage'}
+              .contains(brandOnlyTitle) ||
+          (brandOnlyTitle.contains('افلام') &&
+              brandOnlyTitle.contains('مسلسلات'))) return true;
+    }
+    return false;
+  }
+
+  static bool isRejectedContentHtml(String rawUrl, String html) {
+    final title = _parseHtml(html)['title']?.toString();
+    return isRejectedContentPage(rawUrl, title: title);
+  }
+
+  static bool _isAkwamHost(String host) {
+    final value = host.toLowerCase();
+    return value == 'akwam.ss' || value.endsWith('.akwam.ss') ||
+        RegExp(r'(^|\.)akwam\.[a-z]{2,}$').hasMatch(value);
+  }
+
   static Future<Map<String, dynamic>> inspect(String rawUrl) async {
+    if (isRejectedContentPage(rawUrl)) {
+      throw const ContentPageNotImportableException(
+        'تم تجاهل صفحة تسجيل الدخول أو الصفحة الرئيسية؛ أدخل رابط صفحة الفيلم أو المسلسل نفسه.',
+      );
+    }
     final initial = _validatedUri(rawUrl);
     final client = http.Client();
     try {
@@ -61,6 +130,11 @@ class ContentPageImportService {
 
       final html = utf8.decode(response.bodyBytes, allowMalformed: true);
       final metadata = _parseHtml(html);
+      if (isRejectedContentPage(uri.toString(), title: metadata['title']?.toString())) {
+        throw const ContentPageNotImportableException(
+          'الصفحة التي أعادها الموقع هي تسجيل دخول أو صفحة رئيسية وليست صفحة فيلم أو مسلسل.',
+        );
+      }
       final sources = <Map<String, dynamic>>[
         ..._extractStreamSources(html, uri),
       ];

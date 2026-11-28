@@ -216,7 +216,13 @@ class ShamFlixBackgroundImportService {
       final latest = await ShamFlixBackgroundImportService.job(expectedJobId);
       if (latest == null || latest['id']?.toString() != expectedJobId || latest['status'] == 'cancelled') return;
       try {
+        final itemUrl = item['page_url']?.toString() ?? '';
         final title = item['title']?.toString().trim() ?? '';
+        if (ContentPageImportService.isRejectedContentPage(itemUrl, title: title)) {
+          throw const ContentPageNotImportableException(
+            'تم تخطي صفحة تسجيل الدخول أو الصفحة الرئيسية أثناء الاستيراد بالخلفية.',
+          );
+        }
         if (title.isEmpty) throw Exception('عنصر بلا عنوان');
         final year = int.tryParse(item['release_year']?.toString() ?? '');
         final norm = _normalize(title);
