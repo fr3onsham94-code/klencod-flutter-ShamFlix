@@ -15,6 +15,7 @@ import 'content_page_import_service.dart';
 import 'content_import_page.dart';
 import 'series_monitor_page.dart';
 import 'movie_monitor_page.dart';
+import 'automatic_monitoring_page.dart';
 import 'tv_sources_settings_page.dart';
 import 'supabase_usage_page.dart';
 
@@ -5077,6 +5078,14 @@ class _AdminPageState extends State<AdminPage> {
               icon: Icons.travel_explore,
               onTap: () => Navigator.push(context, MaterialPageRoute(
                 builder: (_) => const ContentImportPage(),
+              )),
+            ),
+            _homeCard(
+              title: 'المراقبة التلقائية وفحص السيرفرات',
+              subtitle: 'فحص القنوات والأفلام والمسلسلات فوراً بالخلفية ومتابعة حالة كل مصدر',
+              icon: Icons.radar,
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const AutomaticMonitoringPage(),
               )),
             ),
             _homeCard(
