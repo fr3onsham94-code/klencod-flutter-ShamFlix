@@ -48,7 +48,7 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
     final urlController = TextEditingController();
     final categoryController = TextEditingController();
     String? selectedPackage = packageRows.first['id'].toString();
-    int interval = 60;
+    int interval = 15;
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -76,6 +76,7 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                 value: interval,
                 decoration: const InputDecoration(labelText: 'فترة الفحص'),
                 items: const [
+                  DropdownMenuItem(value: 15, child: Text('كل 15 دقيقة')),
                   DropdownMenuItem(value: 30, child: Text('كل 30 دقيقة')),
                   DropdownMenuItem(value: 60, child: Text('كل ساعة')),
                   DropdownMenuItem(value: 180, child: Text('كل 3 ساعات')),
@@ -83,7 +84,7 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                   DropdownMenuItem(value: 720, child: Text('كل 12 ساعة')),
                   DropdownMenuItem(value: 1440, child: Text('كل 24 ساعة')),
                 ],
-                onChanged: (value) => setDialogState(() => interval = value ?? 60),
+                onChanged: (value) => setDialogState(() => interval = value ?? 15),
               ),
             ]),
           ),
@@ -297,7 +298,7 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                           if (monitors.isNotEmpty) ...[
                           Card(color: panel, child: Padding(
                             padding: const EdgeInsets.all(12),
-                            child: Text('عدد الأقسام: ${monitors.length} • الفحص الآلي كل 30 دقيقة، ويحترم الفترة المحددة لكل قسم. تُضاف الأفلام الجديدة مباشرة إلى الباقة المحددة.',
+                            child: Text('عدد الأقسام: ${monitors.length} • الفحص الآلي يبدأ كل 15 دقيقة حسب الفترة المحددة لكل قسم. تُضاف الأفلام الجديدة مباشرة إلى الباقة المحددة.',
                               style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
                           )),
                           ...monitors.map((item) {
@@ -307,7 +308,7 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                             final active = item['is_active'] == true;
                             final lastError = item['last_error']?.toString() ?? '';
                             final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
-                            final savedInterval = int.tryParse(item['check_interval_minutes']?.toString() ?? '') ?? 60;
+                            final savedInterval = int.tryParse(item['check_interval_minutes']?.toString() ?? '') ?? 15;
                             final interval = [30, 60, 180, 360, 720, 1440].contains(savedInterval) ? savedInterval : 60;
                             return Card(
                               color: panel, margin: const EdgeInsets.only(bottom: 10),
@@ -334,7 +335,8 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                                       style: TextStyle(color: AppTheme.text, fontSize: 12),
                                       underline: const SizedBox.shrink(),
                                       items: const [
-                                        DropdownMenuItem(value: 30, child: Text('30 دقيقة')),
+                                        DropdownMenuItem(value: 15, child: Text('15 دقيقة')),
+                                         DropdownMenuItem(value: 30, child: Text('30 دقيقة')),
                                         DropdownMenuItem(value: 60, child: Text('ساعة')),
                                         DropdownMenuItem(value: 180, child: Text('3 ساعات')),
                                         DropdownMenuItem(value: 360, child: Text('6 ساعات')),
