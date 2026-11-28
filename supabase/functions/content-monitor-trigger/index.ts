@@ -29,6 +29,25 @@ async function adminUser(db: any, req: Request) {
 }
 
 async function markStartFailure(db: any, runId: string, part: "movies" | "series" | "channels", message: string) {
+  const finishedAt = new Date().toISOString();
+  if (part === "movies") {
+    await db.from("movie_source_monitors").update({
+      last_status:"failed",last_error:message.slice(0,1000),last_finished_at:finishedAt,
+    }).eq("last_run_id",runId).eq("last_status","running");
+  } else if (part === "series") {
+    await Promise.all([
+      db.from("series_source_monitors").update({
+        last_status:"failed",last_error:message.slice(0,1000),last_finished_at:finishedAt,
+      }).eq("last_run_id",runId).eq("last_status","running"),
+      db.from("series_section_monitors").update({
+        last_status:"failed",last_error:message.slice(0,1000),last_finished_at:finishedAt,
+      }).eq("last_run_id",runId).eq("last_status","running"),
+    ]);
+  } else {
+    await db.from("tv_channel_sources").update({
+      last_status:"failed",last_error:message.slice(0,1000),last_finished_at:finishedAt,
+    }).eq("last_run_id",runId).eq("last_status","running");
+  }
   const patch: Record<string, unknown> = {
     [part + "_done"]: true,
     [part + "_error"]: message.slice(0, 1000),
