@@ -73,7 +73,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
     try {
       final rows = await AuthService.client
           .from('tv_channel_sources')
-          .select('id,name,playlist_url,is_active,is_builtin,source_key,source_type,xtream_server_url,playlist_storage_path,last_checked_at,last_error,last_entry_count,created_at')
+          .select('id,name,playlist_url,is_active,is_builtin,source_key,source_type,xtream_server_url,playlist_storage_path,last_checked_at,last_error,last_entry_count,last_status,last_started_at,last_finished_at,created_at')
           .order('created_at', ascending: false);
       List<Map<String, dynamic>> channelPackages = [];
       try {
@@ -1184,7 +1184,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
               child: Row(
                 children: [
-                  Expanded(child: Text(_lastStatus(source), style: TextStyle(color: source['last_error'] == null ? muted : Colors.orangeAccent, fontSize: 11))),
+                  Expanded(child: Text(_lastStatus(source), style: TextStyle(color: _lastStatusColor(source, muted), fontSize: 11))),
                   if (isWebsite && AuthService.isOwner)
                     IconButton(
                       tooltip: 'تسجيل الدخول واستيراد القنوات',
@@ -1209,12 +1209,24 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
   }
 
   String _lastStatus(Map<String, dynamic> source) {
+    final state = source['last_status']?.toString() ?? '';
     final error = source['last_error']?.toString();
-    if (error != null && error.isNotEmpty) return 'آخر فحص: فشل — $error';
+    if (state == 'running') return 'الحالة: قيد الفحص بالخلفية';
+    if (error != null && error.isNotEmpty) return 'الحالة: فشل — $error';
     final checked = DateTime.tryParse(source['last_checked_at']?.toString() ?? '');
     if (checked == null) return 'بانتظار أول مزامنة';
     final count = source['last_entry_count'] ?? 0;
-    return 'آخر فحص: ${checked.toLocal()} • $count قناة مطابقة';
+    final label = state == 'updated' ? 'تم التحديث' : state == 'no_new' ? 'تم الفحص' : 'آخر فحص';
+    return '$label: ${checked.toLocal()} • $count قناة مطابقة';
+  }
+
+  Color _lastStatusColor(Map<String, dynamic> source, Color muted) {
+    switch (source['last_status']?.toString()) {
+      case 'running': return Colors.blueAccent;
+      case 'updated': return Colors.green;
+      case 'failed': return Colors.orangeAccent;
+      default: return muted;
+    }
   }
 
   Future<void> _showAddWebsiteDialog() async {
