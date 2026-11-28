@@ -350,10 +350,28 @@ Deno.serve(async (req: Request) => {
     ? body.run_id : null;
   let monitorQuery = db.from("movie_source_monitors")
     .select("id,package_id,source_url,category,check_interval_minutes,last_checked_at,last_run_id")
-    .eq("is_active",true).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(5);
+    .eq("is_active",true).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(500);
   if (runId) monitorQuery = monitorQuery.neq("last_run_id",runId);
   const {data:monitors,error} = await monitorQuery;
   if (error) return json({error:error.message},500);
+  const monitorGroups = new Map<string, any[]>();
+  for (const row of monitors || []) {
+    const key = String(row.source_url || "");
+    if (!monitorGroups.has(key)) monitorGroups.set(key, []);
+    monitorGroups.get(key)!.push(row);
+  }
+  const groupedMonitors = [...monitorGroups.values()].map(group => {
+    const active = group.filter(row => row.is_active === true);
+    return {
+      ...group[0],
+      package_ids: [...new Set(active.map(row => row.package_id))],
+      association_ids: group.map(row => row.id),
+      check_interval_minutes: active.length
+        ? Math.min(...active.map(row => Number(row.check_interval_minutes) || 60)) : 60,
+      last_checked_at: group.some(row => !row.last_checked_at) ? null :
+        group.map(row => new Date(row.last_checked_at).getTime()).sort((a,b)=>a-b)[0],
+    };
+  });
   const summary = {checked:0,added:0,linked:0,skipped:0,failed:0,results:[] as unknown[]};
   const now = Date.now();
   const runStartedAt = Date.now();
@@ -387,7 +405,7 @@ Deno.serve(async (req: Request) => {
     }
     return cached;
   };
-  for (const monitor of monitors || []) {
+  for (const monitor of groupedMonitors) {
     if (processedMonitors >= 1 || Date.now() - runStartedAt >= runBudgetMs) break;
     const last = monitor.last_checked_at ? new Date(monitor.last_checked_at).getTime() : 0;
     const interval = Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
@@ -397,7 +415,7 @@ Deno.serve(async (req: Request) => {
     await db.from("movie_source_monitors").update({
       last_status:"running",last_started_at:startedAt,last_error:null,
       ...(runId ? {last_run_id:runId} : {}),
-    }).eq("id",monitor.id);
+    }).in("id",monitor.association_ids);
     let added = 0, linked = 0, errorMessage: string | null = null;
     try {
       const source = validateUrl(monitor.source_url);
@@ -420,10 +438,14 @@ Deno.serve(async (req: Request) => {
               const {error:updateMovie}=await db.from("movies").update({stream_url:primaryUrl}).eq("id",movieId);
               if(updateMovie)throw updateMovie;
             }
-            const {error:linkError} = await db.from("content_package_items").upsert({
-              package_id:monitor.package_id,content_type:"movie",content_id:movieId
-            },{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
-            if (linkError) throw linkError;
+            const packageLinks = monitor.package_ids.map((packageId:string) => ({
+              package_id:packageId,content_type:"movie",content_id:movieId
+            }));
+            if (packageLinks.length) {
+              const {error:linkError} = await db.from("content_package_items").upsert(
+                packageLinks,{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
+              if (linkError) throw linkError;
+            }
             summary.skipped++; processed++; continue;
           }
           if (!movie.title || movie.title.length<2) { summary.skipped++; continue; }
@@ -440,10 +462,14 @@ Deno.serve(async (req: Request) => {
               source_page_url:card.url,source_monitor_enabled:true,
               source_monitor_interval_minutes:monitor.check_interval_minutes,
             }).eq("id",movieId).is("source_page_url",null);
-            const {error:linkError} = await db.from("content_package_items").upsert({
-              package_id:monitor.package_id,content_type:"movie",content_id:movieId
-            },{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
-            if (linkError) throw linkError;
+            const packageLinks = monitor.package_ids.map((packageId:string) => ({
+              package_id:packageId,content_type:"movie",content_id:movieId
+            }));
+            if (packageLinks.length) {
+              const {error:linkError} = await db.from("content_package_items").upsert(
+                packageLinks,{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
+              if (linkError) throw linkError;
+            }
             if(movie.sources.length){
               const primaryUrl=await replaceMoviePageServers(db,movieId,card.url,movie.sources);
               const {error:updateMovie}=await db.from("movies").update({stream_url:primaryUrl}).eq("id",movieId);
@@ -461,10 +487,14 @@ Deno.serve(async (req: Request) => {
             if (insertError) throw insertError;
             movieId = saved.id;
             added++; summary.added++;
-            const {error:packageError} = await db.from("content_package_items").upsert({
-              package_id:monitor.package_id,content_type:"movie",content_id:movieId
-            },{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
-            if (packageError) throw packageError;
+            const packageLinks = monitor.package_ids.map((packageId:string) => ({
+              package_id:packageId,content_type:"movie",content_id:movieId
+            }));
+            if (packageLinks.length) {
+              const {error:packageError} = await db.from("content_package_items").upsert(
+                packageLinks,{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
+              if (packageError) throw packageError;
+            }
             if (movie.sources.length) {
               const rows = movie.sources.map((s,index)=>({movie_id:movieId,source_page_url:card.url,server_name:s.name || ("السيرفر "+(index+1)),
                 stream_url:s.url,sort_order:index,is_active:true}));
