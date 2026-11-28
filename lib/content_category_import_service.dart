@@ -17,6 +17,11 @@ class ContentCategoryImportService {
     int itemLimit = maxItems,
   }) async {
     var current = _validatedUri(rawUrl);
+    if (ContentPageImportService.isRejectedContentPage(current.toString())) {
+      throw const ContentPageNotImportableException(
+        'رابط تسجيل الدخول أو الصفحة الرئيسية ليس رابط قسم محتوى. أدخل رابط قسم الأفلام أو المسلسلات.',
+      );
+    }
     final visitedPages = <String>{};
     final candidates = <String, Map<String, dynamic>>{};
     var scanIncomplete = false;
@@ -48,6 +53,10 @@ class ContentCategoryImportService {
       final inspected = await Future.wait(batch.map((candidate) async {
         try {
           final details = await ContentPageImportService.inspect(candidate['page_url'].toString());
+          final inspectedTitle = details['title']?.toString() ?? '';
+          if (ContentPageImportService.isRejectedContentPage(
+            candidate['page_url'].toString(), title: inspectedTitle,
+          )) return null;
           return <String, dynamic>{
             ...candidate,
             ...details,
@@ -55,8 +64,14 @@ class ContentCategoryImportService {
             'title': _first(details['title'], candidate['title']),
             'poster_url': _first(details['poster_url'], candidate['poster_url']),
           };
+        } on ContentPageNotImportableException {
+          return null;
         } catch (_) {
-          if ((candidate['title']?.toString() ?? '').trim().isEmpty) return null;
+          final candidateTitle = candidate['title']?.toString() ?? '';
+          if (candidateTitle.trim().isEmpty ||
+              ContentPageImportService.isRejectedContentPage(
+                candidate['page_url'].toString(), title: candidateTitle,
+              )) return null;
           return candidate;
         }
       }));
@@ -158,6 +173,7 @@ class ContentCategoryImportService {
       final resolved = _validatedCandidate(base, href);
       if (resolved == null || resolved.host != base.host) continue;
       final path = resolved.path.toLowerCase();
+      if (ContentPageImportService.isRejectedContentPage(resolved.toString())) continue;
       if (path.isEmpty || path == '/' || RegExp(r'\.(jpg|jpeg|png|webp|gif|css|js|pdf|zip)$').hasMatch(path)) continue;
 
       final imageMatch = RegExp(r'<img\b[^>]*>', caseSensitive: false).firstMatch(anchor);
@@ -172,7 +188,9 @@ class ContentCategoryImportService {
       final pathLooksLikeContent = RegExp(r'/(movie|movies|film|films|series|tv|show|shows|anime|watch|content)/').hasMatch(path);
       final hasDescriptiveSlug = path.split('/').where((part) => part.isNotEmpty).length >= 2 &&
           !RegExp(r'/(page|category|tag|genre|author|login|register)/').hasMatch(path);
-      if (title.length < 2 || (!pathLooksLikeContent && poster.isEmpty && !hasDescriptiveSlug)) continue;
+      if (title.length < 2 ||
+          ContentPageImportService.isRejectedContentPage(resolved.toString(), title: title) ||
+          (!pathLooksLikeContent && poster.isEmpty && !hasDescriptiveSlug)) continue;
 
       final url = resolved.replace(fragment: '').toString();
       found[url] = {'page_url': url, 'title': title, 'poster_url': poster};
