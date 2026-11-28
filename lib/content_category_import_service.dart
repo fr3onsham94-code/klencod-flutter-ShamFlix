@@ -262,29 +262,6 @@ class ContentCategoryImportService {
     final a = first?.toString().trim() ?? '';
     return a.isNotEmpty ? a : second?.toString().trim() ?? '';
   }
-}
-), '');
-    final uri = Uri.tryParse(cleaned);
-    if (uri == null ||
-        (uri.scheme != 'https' && uri.scheme != 'http') ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        (uri.hasPort && uri.port != 80 && uri.port != 443)) {
-      throw Exception('أدخل رابط صفحة صحيح يبدأ بـ HTTPS أو HTTP');
-    }
-    final host = uri.host.toLowerCase();
-    if (host == 'localhost' ||
-        host.endsWith('.localhost') ||
-        host == '0.0.0.0' ||
-        host == '::1' ||
-        host.startsWith('127.') ||
-        host.startsWith('10.') ||
-        host.startsWith('192.168.') ||
-        RegExp(r'^172\.(1[6-9]|2[0-9]|3[0-1])\.').hasMatch(host)) {
-      throw Exception('لا يمكن تحليل روابط الشبكات المحلية');
-    }
-    return uri;
-  }
 
   static Future<String> _fetch(Uri uri, {int redirectCount = 0}) async {
     if (redirectCount > 4) throw Exception('تجاوز الموقع عدد التحويلات المسموح');
