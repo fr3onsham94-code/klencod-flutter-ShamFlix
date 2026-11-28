@@ -91,7 +91,11 @@ Deno.serve(async (req: Request) => {
     try {
       const response = await fetch(base + "/functions/v1/" + slug, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": authorization },
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": authorization,
+          "apikey": Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "",
+        },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(110000),
       });
