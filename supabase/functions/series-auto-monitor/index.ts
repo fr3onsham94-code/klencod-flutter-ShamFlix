@@ -36,7 +36,7 @@ async function fetchHtml(raw: string, originalHost?: string): Promise<{ html: st
   const allowedHost = originalHost ?? url.hostname;
   for (let redirect = 0; redirect <= 4; redirect++) {
     const response = await fetch(url, {
-      redirect: "manual", signal: AbortSignal.timeout(18000),
+      redirect: "manual", signal: AbortSignal.timeout(12000),
       headers: {
         "User-Agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36",
         "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
@@ -295,15 +295,12 @@ Deno.serve(async (req: Request) => {
     : {data:[],error:null};
   if (listError) return json({error:listError.message,stage:"series_monitors"},500);
   const now = Date.now();
-  const runStartedAt = Date.now();
-  const runBudgetMs = 85000;
   const summary = {checked:0,added:0,skipped:0,failed:0,results:[] as unknown[]};
   let processedSeriesMonitors = 0;
-  for (const monitor of monitors ?? []) {
-    if (Date.now() - runStartedAt >= runBudgetMs || processedSeriesMonitors >= 5) break;
+  await Promise.all((monitors ?? []).map(async (monitor:any) => {
     const last = monitor.last_checked_at ? new Date(monitor.last_checked_at).getTime() : 0;
     const interval = Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
-    if (!force && last && now-last < interval) continue;
+    if (!force && last && now-last < interval) return;
     processedSeriesMonitors++;
     const startedAt = new Date().toISOString();
     await db.from("series_source_monitors").update({last_status:"running",last_started_at:startedAt,last_error:null}).eq("id",monitor.id);
@@ -402,16 +399,15 @@ Deno.serve(async (req: Request) => {
     }).eq("id",monitor.series_id);
     summary.checked++;
     summary.results.push({monitor_id:monitor.id,added,error:errorMessage});
-  }
+  }));
 
   let sectionQuery = db.from("series_section_monitors")
     .select("id,package_id,source_url,category,check_interval_minutes,last_checked_at,last_run_id")
-    .eq("is_active",true).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(2);
+    .eq("is_active",true).order("last_checked_at",{ascending:true,nullsFirst:true}).limit(1);
   if (runId) sectionQuery = sectionQuery.neq("last_run_id",runId);
   const {data:sectionMonitors,error:sectionListError}=await sectionQuery;
   if(sectionListError)return json({error:sectionListError.message},500);
-  for(const monitor of sectionMonitors||[]){
-    if (Date.now() - runStartedAt >= runBudgetMs) break;
+  for(const monitor of (processedSeriesMonitors === 0 ? sectionMonitors || [] : [])){
     const last=monitor.last_checked_at?new Date(monitor.last_checked_at).getTime():0;
     const interval=Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
     if(!force&&last&&now-last<interval)continue;
@@ -430,7 +426,7 @@ Deno.serve(async (req: Request) => {
       if(!cards.size)throw new Error("لم يتم العثور على روابط مسلسلات عامة واضحة في صفحة القسم");
       let processed=0;
       for(const card of cards.values()){
-        if(processed>=5)break;
+        if(processed>=2)break;
         try{
           const exists=await db.from("series").select("id").eq("source_page_url",card.url).maybeSingle();
           if(exists.error)throw exists.error;
@@ -473,7 +469,7 @@ Deno.serve(async (req: Request) => {
           const {error:pkg}=await db.from("content_package_items").upsert({package_id:monitor.package_id,content_type:"series",content_id:seriesId},{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
           if(pkg)throw pkg;
           const links=extractEpisodeLinks(page.html,page.url);
-          for(const link of links.slice(-2)){
+          for(const link of links.slice(-1)){
             try{
               const episode=await inspectEpisode(link,source.hostname,parseSeason(meta.title+" "+page.html,1));
               if(!episode.streamUrl){summary.skipped++;continue;}
