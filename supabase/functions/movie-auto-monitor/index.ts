@@ -394,6 +394,7 @@ Deno.serve(async (req: Request) => {
     const startedAt = new Date().toISOString();
     await db.from("movie_source_monitors").update({
       last_status:"running",last_started_at:startedAt,last_error:null,
+      ...(runId ? {last_run_id:runId} : {}),
     }).eq("id",monitor.id);
     let added = 0, linked = 0, errorMessage: string | null = null;
     try {
@@ -553,8 +554,12 @@ Deno.serve(async (req: Request) => {
       }).then(async response => {
         if (!response.ok) throw new Error("Movie monitor continuation HTTP " + response.status);
       }).catch(async error => {
+        const message = error instanceof Error ? error.message : "تعذر متابعة فحص الأفلام";
+        await db.from("movie_source_monitors").update({
+          last_status:"failed",last_error:message,last_finished_at:new Date().toISOString(),
+        }).eq("last_run_id",runId).eq("last_status","running");
         await db.from("content_monitor_runs").update({
-          movies_done:true,movies_error:error instanceof Error ? error.message : "تعذر متابعة فحص الأفلام",
+          movies_done:true,movies_error:message,
         }).eq("id",runId);
       }));
     } else {
