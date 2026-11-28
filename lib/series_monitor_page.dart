@@ -352,9 +352,7 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                             final item = group.first;
                             final linkedPackages = group;
                             final title = 'رابط قسم • ${linkedPackages.length} باقات';
-                            final active = item['is_active'] == true;
                             final lastError = item['last_error']?.toString() ?? '';
-                            final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
                             final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
                             return Card(
                               color: panel, margin: const EdgeInsets.only(bottom: 10),
