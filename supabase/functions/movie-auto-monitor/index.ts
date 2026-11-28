@@ -6,9 +6,9 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "content-type, x-shamflix-monitor-secret",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-const MAX_PAGES = 10;
-const MAX_ITEMS = 300;
-const MAX_NEW_PER_MONITOR = 10;
+const MAX_PAGES = 3;
+const MAX_ITEMS = 200;
+const MAX_NEW_PER_MONITOR = 5;
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -41,7 +41,7 @@ async function fetchHtml(raw: string, originalHost?: string): Promise<{html:stri
   const allowedHost = originalHost ?? url.hostname;
   for (let redirect = 0; redirect <= 4; redirect++) {
     const response = await fetch(url, {
-      redirect: "manual", signal: AbortSignal.timeout(18000),
+      redirect: "manual", signal: AbortSignal.timeout(10000),
       headers: {
         "User-Agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36",
         "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
@@ -354,6 +354,8 @@ Deno.serve(async (req: Request) => {
   if (error) return json({error:error.message},500);
   const summary = {checked:0,added:0,linked:0,skipped:0,failed:0,results:[] as unknown[]};
   const now = Date.now();
+  const runStartedAt = Date.now();
+  const runBudgetMs = 85000;
   // Fetch each identical listing URL only once per execution. Monitors remain
   // separate so every package still receives its own content links and status.
   const listingCardsCache = new Map<string, Promise<Map<string,{url:string;title:string;poster:string}>>>();
@@ -383,6 +385,7 @@ Deno.serve(async (req: Request) => {
     return cached;
   };
   for (const monitor of monitors || []) {
+    if (Date.now() - runStartedAt >= runBudgetMs) break;
     const last = monitor.last_checked_at ? new Date(monitor.last_checked_at).getTime() : 0;
     const interval = Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
     if (!force && last && now-last < interval) continue;
