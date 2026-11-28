@@ -95,18 +95,19 @@ class ContentCategoryImportService {
   }
 
   static Uri _validatedUri(String raw) {
-    // Accept a plain URL even when copied from a Markdown link or chat message.
-    var cleaned = raw.trim().replaceAll(r'\\&', '&');
-    final markdownTarget = RegExp(r'\\]\\((https?://[^)\\s]+)\\)', caseSensitive: false)
+    // Accept URLs copied from Markdown links or chat messages.
+    var cleaned = raw.trim().replaceAll(r'\&', '&');
+    final markdownTarget = RegExp(r'\]\((https?://[^)\s]+)\)', caseSensitive: false)
         .firstMatch(cleaned);
     if (markdownTarget != null) {
       cleaned = markdownTarget.group(1)!;
     } else {
-      final embeddedUrl = RegExp(r'https?://[^\\s<>"\\]]+', caseSensitive: false)
+      final embeddedUrl = RegExp(r'https?://[^\s<>"\]]+', caseSensitive: false)
           .firstMatch(cleaned);
       if (embeddedUrl != null) cleaned = embeddedUrl.group(0)!;
     }
-    cleaned = cleaned.replaceFirst(RegExp(r'[),.;]+
+    cleaned = cleaned.replaceFirst(RegExp(r'[),.;]+$'), '');
+    final uri = Uri.tryParse(cleaned);
     if (uri == null ||
         (uri.scheme != 'https' && uri.scheme != 'http') ||
         uri.host.isEmpty ||
