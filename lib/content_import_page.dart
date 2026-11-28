@@ -771,6 +771,29 @@ class _ContentImportPageState extends State<ContentImportPage> {
           movieMonitorFailures = 1;
         }
       }
+      if (type == 'series' && monitorSeries) {
+        final categoryUri = Uri.tryParse(url.text.trim());
+        if (categoryUri != null &&
+            (categoryUri.scheme == 'https' || categoryUri.scheme == 'http') &&
+            categoryUri.host.isNotEmpty && categoryUri.userInfo.isEmpty) {
+          try {
+            for (final targetPackageId in packageIds) {
+              await AuthService.client.from('series_section_monitors').upsert({
+                'package_id': targetPackageId,
+                'source_url': categoryUri.toString(),
+                'source_host': categoryUri.host,
+                'category': selectedCategories.isEmpty ? null : selectedCategories.join('، '),
+                'check_interval_minutes': monitorInterval,
+                'is_active': true,
+              }, onConflict: 'package_id,source_url');
+            }
+          } catch (_) {
+            monitorFailures = 1;
+          }
+        } else {
+          monitorFailures = 1;
+        }
+      }
       message('اكتمل الاستيراد: $imported جديد • $duplicates مكرر • $failed تعذر استيراده' +
           (type == 'series' && akwamSeriesCount > 0
               ? ' • أكوام: تمت معالجة $akwamSeriesCount مسلسل، وحُفظت $episodeCount حلقة و$episodeServerCount سيرفر'
