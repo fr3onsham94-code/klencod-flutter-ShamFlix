@@ -586,6 +586,12 @@ class _ContentImportPageState extends State<ContentImportPage> {
       for (final item in chosen) {
         if (!mounted) break;
         final title = (item['title']?.toString() ?? '').trim();
+        if (ContentPageImportService.isRejectedContentPage(
+          item['page_url']?.toString() ?? '', title: title,
+        )) {
+          setState(() => failed++);
+          continue;
+        }
         if (title.isEmpty) { setState(() => failed++); continue; }
         final year = int.tryParse(item['release_year']?.toString() ?? '');
         final similarMatches = existingRecords.map((record) {
