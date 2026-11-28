@@ -11,6 +11,7 @@ class MovieMonitorPage extends StatefulWidget {
 
 class _MovieMonitorPageState extends State<MovieMonitorPage> {
   bool loading = true;
+  int selectedTab = 0;
   String? error;
   List<Map<String, dynamic>> monitors = [];
   List<Map<String, dynamic>> moviePageMonitors = [];
@@ -20,6 +21,53 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
 
   @override
   void initState() { super.initState(); _load(); }
+
+  List<List<Map<String, dynamic>>> _groupMonitors() {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final item in monitors) {
+      final url = item['source_url']?.toString() ?? '';
+      groups.putIfAbsent(url, () => []).add(item);
+    }
+    return groups.values.toList();
+  }
+
+  Future<void> _addPackageToMonitor(Map<String, dynamic> item) async {
+    try {
+      final rows = await AuthService.client.from('content_packages')
+          .select('id,name').eq('content_type', 'movie').order('sort_order').order('created_at');
+      final linked = monitors.where((row) => row['source_url'] == item['source_url'])
+          .map((row) => row['package_id'].toString()).toSet();
+      final choices = rows.where((row) => !linked.contains(row['id'].toString())).toList();
+      if (choices.isEmpty) {
+        _message('كل الباقات مرتبطة بهذا الرابط');
+        return;
+      }
+      final selected = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+          title: const Text('إضافة الباقة إلى رابط القسم'),
+          children: choices.map((row) => SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, row['id'].toString()),
+            child: Text(row['name']?.toString() ?? 'باقة أفلام'),
+          )).toList(),
+        ),
+      );
+      if (selected == null) return;
+      final uri = Uri.parse(item['source_url'].toString());
+      await AuthService.client.from('movie_source_monitors').upsert({
+        'package_id': selected,
+        'source_url': item['source_url'],
+        'source_host': uri.host,
+        'category': item['category'],
+        'check_interval_minutes': item['check_interval_minutes'] ?? 15,
+        'is_active': true,
+      }, onConflict: 'package_id,source_url');
+      await _load();
+      _message('تم ربط الباقة بالرابط');
+    } catch (e) {
+      _message('تعذر إضافة الباقة: $e', true);
+    }
+  }
 
   Future<void> _load() async {
     setState(() { loading = true; error = null; });
@@ -239,24 +287,21 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                       OutlinedButton(onPressed: _load, child: const Text('إعادة المحاولة')),
                     ]),
                   ))
-                : monitors.isEmpty && moviePageMonitors.isEmpty
-                    ? Center(child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(Icons.movie_filter_outlined, size: 54, color: accent),
-                          const SizedBox(height: 12),
-                          Text('ما في أقسام أفلام قيد المراقبة', style: TextStyle(color: AppTheme.text, fontSize: 16)),
-                          const SizedBox(height: 8),
-                          Text('أضف رابط قسم مثل الأفلام الهندية مرة واحدة، وحدد الباقة، وسنضيف الأفلام الجديدة تلقائياً.',
-                            textAlign: TextAlign.center, style: TextStyle(color: AppTheme.secondaryText)),
-                          const SizedBox(height: 12),
-                          FilledButton.icon(onPressed: _addMonitor, icon: const Icon(Icons.add), label: const Text('إضافة قسم أفلام')),
-                        ]),
-                      ))
-                    : ListView(
+                : ListView(
                         padding: const EdgeInsets.all(12),
                         children: [
-                          if (moviePageMonitors.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: SegmentedButton<int>(
+                              segments: const [
+                                ButtonSegment(value: 0, label: Text('روابط الأقسام'), icon: Icon(Icons.folder_outlined)),
+                                ButtonSegment(value: 1, label: Text('أفلام'), icon: Icon(Icons.movie_outlined)),
+                              ],
+                              selected: {selectedTab},
+                              onSelectionChanged: (values) => setState(() => selectedTab = values.first),
+                            ),
+                          ),
+                          if (selectedTab == 1 && moviePageMonitors.isNotEmpty) ...[
                             Padding(
                               padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
                               child: Text('مراقبة صفحات الأفلام الفردية (${moviePageMonitors.length})',
@@ -295,16 +340,18 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                               );
                             }),
                           ],
-                          if (monitors.isNotEmpty) ...[
+                          if (selectedTab == 0 && monitors.isNotEmpty) ...[
                           Card(color: panel, child: Padding(
                             padding: const EdgeInsets.all(12),
                             child: Text('عدد الأقسام: ${monitors.length} • الفحص الآلي يبدأ كل 15 دقيقة حسب الفترة المحددة لكل قسم. تُضاف الأفلام الجديدة مباشرة إلى الباقة المحددة.',
                               style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
                           )),
-                          ...monitors.map((item) {
+                          ..._groupMonitors().map((group) {
+                            final item = group.first;
+                            final linkedPackages = group;
                             final package = item['content_packages'] is Map
                                 ? Map<String, dynamic>.from(item['content_packages']) : <String, dynamic>{};
-                            final title = package['name']?.toString() ?? 'باقة أفلام';
+                            final title = 'رابط قسم • ${linkedPackages.length} باقات';
                             final active = item['is_active'] == true;
                             final lastError = item['last_error']?.toString() ?? '';
                             final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
@@ -317,10 +364,54 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                                   Row(children: [
                                     Expanded(child: Text(title, style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold))),
-                                    Switch(value: active, activeColor: accent, onChanged: (value) => _toggle(item, value)),
+                                    IconButton(
+                                      tooltip: 'إضافة باقة لهذا الرابط',
+                                      onPressed: () => _addPackageToMonitor(item),
+                                      icon: const Icon(Icons.add_circle_outline),
+                                    ),
                                   ]),
                                   SelectableText(item['source_url']?.toString() ?? '',
                                     textDirection: TextDirection.ltr, style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                                  const SizedBox(height: 8),
+                                  ...linkedPackages.map((association) {
+                                    final linkedPackage = association['content_packages'] is Map
+                                        ? Map<String, dynamic>.from(association['content_packages']) : <String, dynamic>{};
+                                    final linkedName = linkedPackage['name']?.toString() ?? 'باقة محتوى';
+                                    final linkedActive = association['is_active'] == true;
+                                    final saved = int.tryParse(association['check_interval_minutes']?.toString() ?? '') ?? 15;
+                                    final intervalValue = [15, 30, 60, 180, 360, 720, 1440].contains(saved) ? saved : 15;
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 3),
+                                      child: Row(children: [
+                                        Expanded(child: Text(linkedName, style: TextStyle(color: AppTheme.text, fontSize: 12))),
+                                        Switch(
+                                          value: linkedActive,
+                                          activeColor: accent,
+                                          onChanged: (value) => _toggle(association, value),
+                                        ),
+                                        DropdownButton<int>(
+                                          value: intervalValue,
+                                          dropdownColor: panel,
+                                          underline: const SizedBox.shrink(),
+                                          items: const [
+                                            DropdownMenuItem(value: 15, child: Text('15 د')),
+                                            DropdownMenuItem(value: 30, child: Text('30 د')),
+                                            DropdownMenuItem(value: 60, child: Text('ساعة')),
+                                            DropdownMenuItem(value: 180, child: Text('3 س')),
+                                            DropdownMenuItem(value: 360, child: Text('6 س')),
+                                            DropdownMenuItem(value: 720, child: Text('12 س')),
+                                            DropdownMenuItem(value: 1440, child: Text('24 س')),
+                                          ],
+                                          onChanged: linkedActive ? (value) => _changeInterval(association, value) : null,
+                                        ),
+                                        IconButton(
+                                          tooltip: 'إزالة الباقة من هذا الرابط',
+                                          onPressed: () => _delete(association),
+                                          icon: const Icon(Icons.link_off, color: Colors.redAccent, size: 19),
+                                        ),
+                                      ]),
+                                    );
+                                  }),
                                   if ((item['category']?.toString() ?? '').isNotEmpty)
                                     Padding(padding: const EdgeInsets.only(top: 6),
                                       child: Text('التصنيف: ${item['category']}', style: TextStyle(color: AppTheme.secondaryText, fontSize: 11))),
@@ -362,6 +453,17 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                             );
                           }),
                           ],
+
+                          if (selectedTab == 0 && monitors.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Center(child: Text('لا توجد روابط أقسام مراقَبة')),
+                            ),
+                          if (selectedTab == 1 && moviePageMonitors.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Center(child: Text('لا توجد صفحات فردية للمراقبة')),
+                            ),
                         ],
                       ),
       ),
