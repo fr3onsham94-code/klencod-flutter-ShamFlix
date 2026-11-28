@@ -25,37 +25,11 @@ class ContentPageImportService {
   /// Rejects login/account routes and generic home pages before they can be
   /// mistaken for a movie or series. The title check also catches sites that
   /// redirect a detail URL to their login page without changing the URL.
-  static bool isRejectedContentPage(String rawUrl, {String? title}) {
-    final uri = Uri.tryParse(rawUrl.trim());
-    if (uri == null) return false;
-    final path = uri.path.toLowerCase();
-    final isAkwam = _isAkwamHost(uri.host);
-    final authPath = RegExp(
-      r'/(?:login|log-in|signin|sign-in|auth|authentication|register|signup|forgot-password|password-reset)(?:/|$)',
-      caseSensitive: false,
-    ).hasMatch(path);
-    // Keep login/home-page rejection for other sites, but allow Akwam URLs
-    // through so its category and landing pages can be reviewed by the admin.
-    if (!isAkwam && authPath) return true;
-    if (!isAkwam && (path.isEmpty || path == '/')) return true;
+  /// Login and homepage URLs are no longer blocked for any website.
+  /// The importer will attempt to read the supplied page and its metadata.
+  static bool isRejectedContentPage(String rawUrl, {String? title}) => false;
 
-    final cleanTitle = (title ?? '').toLowerCase()
-        .replaceAll('أ', 'ا').replaceAll('إ', 'ا').replaceAll('آ', 'ا')
-        .replaceAll(RegExp(r'[|:،,._–—-]+'), ' ')
-        .replaceAll(RegExp(r'\\s+'), ' ').trim();
-    final loginTitle = RegExp(
-      r'(?:تسجيل\\s*الدخول|تسجيل\\s*دخول|يرجى\\s*تسجيل\\s*الدخول|login|sign\\s*in|log\\s*in)',
-      caseSensitive: false,
-    ).hasMatch(cleanTitle);
-    if (loginTitle && !isAkwam) return true;
-
-    return false;
-  }
-
-  static bool isRejectedContentHtml(String rawUrl, String html) {
-    final title = _parseHtml(html)['title']?.toString();
-    return isRejectedContentPage(rawUrl, title: title);
-  }
+  static bool isRejectedContentHtml(String rawUrl, String html) => false;
 
   static bool _isAkwamHost(String host) {
     final value = host.toLowerCase();
