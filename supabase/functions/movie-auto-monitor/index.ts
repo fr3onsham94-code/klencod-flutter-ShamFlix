@@ -66,6 +66,34 @@ async function fetchHtml(raw: string, originalHost?: string): Promise<{html:stri
   }
   throw new Error("تعذر قراءة الصفحة");
 }
+
+// Akwam's category pages can return HTTP 500 when default zero-valued filters
+// are sent together with the section id. Retry only after removing those
+// default filters; keep the section id so a category such as Indian movies
+// never silently falls back to the entire movie catalogue.
+async function fetchListingHtml(raw: string, originalHost?: string): Promise<{html:string;url:URL}> {
+  try {
+    return await fetchHtml(raw,originalHost);
+  } catch (firstError) {
+    const source = validateUrl(raw);
+    if (source.hostname.toLowerCase() !== "akwam.ss" ||
+        source.pathname.toLowerCase() !== "/movies" ||
+        !source.searchParams.has("section")) throw firstError;
+    const normalized = new URL(source.toString());
+    for (const [key,value] of [...normalized.searchParams.entries()]) {
+      if (key.toLowerCase() !== "section" && value === "0") normalized.searchParams.delete(key);
+    }
+    if (normalized.toString() === source.toString()) throw firstError;
+    try {
+      return await fetchHtml(normalized.toString(),originalHost);
+    } catch (fallbackError) {
+      const firstMessage = firstError instanceof Error ? firstError.message : String(firstError);
+      const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+      throw new Error("تعذر قراءة قسم أكوام حتى بعد إزالة فلاتر الصفر الافتراضية. الأصل: " +
+        firstMessage + "؛ المحاولة البديلة: " + fallbackMessage);
+    }
+  }
+}
 function extractCards(html: string, base: URL) {
   const found = new Map<string,{url:string;title:string;poster:string}>();
   for (const match of html.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/gi)) {
@@ -340,7 +368,7 @@ Deno.serve(async (req: Request) => {
         for (let pageNo=0; pageNo<MAX_PAGES && next && cards.size<MAX_ITEMS; pageNo++) {
           if (visited.has(next)) break;
           visited.add(next);
-          const listing = await fetchHtml(next,source.hostname);
+          const listing = await fetchListingHtml(next,source.hostname);
           for (const card of extractCards(listing.html,listing.url)) {
             cards.set(card.url,card);
             if (cards.size>=MAX_ITEMS) break;
