@@ -1438,9 +1438,13 @@ Deno.serve(async (req: Request) => {
             channels_error:statusError ? statusError.message : ((failedSources || []).length ? "بعض مصادر القنوات لم تنجح في المزامنة؛ راجع حالة كل مصدر" : null),
           }).eq("id",runId);
         } catch (error) {
+          const message = error instanceof Error ? error.message : "تعذرت مزامنة مصادر القنوات";
+          const finishedAt = new Date().toISOString();
+          await db.from("tv_channel_sources").update({
+            last_status:"failed",last_error:message,last_finished_at:finishedAt,
+          }).eq("last_run_id",runId).eq("last_status","running");
           await db.from("content_monitor_runs").update({
-            channels_done:true,
-            channels_error:error instanceof Error ? error.message : "تعذرت مزامنة مصادر القنوات",
+            channels_done:true,channels_error:message,
           }).eq("id",runId);
         }
       })());
