@@ -64,3 +64,27 @@ create policy "Admins can view content monitor runs"
 select cron.alter_job(1, schedule := '* * * * *');
 select cron.alter_job(2, schedule := '* * * * *');
 select cron.alter_job(4, schedule := '*/15 * * * *');
+
+create or replace function public.finish_content_monitor_run_when_complete()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.movies_done and new.series_done and new.channels_done then
+    new.status := case
+      when new.movies_error is not null or new.series_error is not null or new.channels_error is not null
+        then 'partial'
+      else 'completed'
+    end;
+    new.finished_at := coalesce(new.finished_at, now());
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists content_monitor_run_terminal_state on public.content_monitor_runs;
+create trigger content_monitor_run_terminal_state
+before update on public.content_monitor_runs
+for each row execute function public.finish_content_monitor_run_when_complete();
