@@ -351,6 +351,7 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                             final linkedPackages = group;
                             final title = 'رابط قسم • ${linkedPackages.length} باقات';
                             final lastError = item['last_error']?.toString() ?? '';
+                            final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
                             return Card(
                               color: panel, margin: const EdgeInsets.only(bottom: 10),
                               child: Padding(
@@ -409,6 +410,8 @@ class _MovieMonitorPageState extends State<MovieMonitorPage> {
                                   if ((item['category']?.toString() ?? '').isNotEmpty)
                                     Padding(padding: const EdgeInsets.only(top: 6),
                                       child: Text('التصنيف: ${item['category']}', style: TextStyle(color: AppTheme.secondaryText, fontSize: 11))),
+                                  Text('أضيف آخر فحص: $count فيلم',
+                                    style: TextStyle(color: accent, fontSize: 11)),
                                   Text('آخر فحص: ${_date(item['last_checked_at'])}',
                                     style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
                                   Text('حالة السيرفر: ${_statusLabel(item['last_status'])}',
