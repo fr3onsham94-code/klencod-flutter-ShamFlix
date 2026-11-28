@@ -194,11 +194,11 @@ class _AutomaticMonitoringPageState extends State<AutomaticMonitoringPage> {
                             style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
                           const SizedBox(height: 14),
                           FilledButton.icon(
-                            onPressed: _starting || runStatus == 'running' ? null : _startScan,
+                            onPressed: _starting ? null : _startScan,
                             icon: _starting
                                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                                 : const Icon(Icons.radar),
-                            label: Text(_starting ? 'جارٍ بدء الفحص...' : 'فحص السيرفرات الآن'),
+                            label: Text(_starting ? 'جارٍ بدء الفحص...' : runStatus == 'running' ? 'الفحص يعمل • تحديث الحالة' : 'فحص السيرفرات الآن'),
                             style: FilledButton.styleFrom(
                               backgroundColor: AppTheme.primary,
                               foregroundColor: Colors.black,
