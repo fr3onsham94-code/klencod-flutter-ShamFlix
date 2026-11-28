@@ -309,6 +309,8 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                               final series = item['series'] is Map
                                   ? Map<String, dynamic>.from(item['series']) : <String, dynamic>{};
                               final title = series['title']?.toString() ?? 'مسلسل';
+                              final active = item['is_active'] == true;
+                              final count = int.tryParse(item['last_added_count']?.toString() ?? '') ?? 0;
                               final lastError = item['last_error']?.toString() ?? '';
                               final interval = int.tryParse(item['check_interval_minutes']?.toString() ?? '') ?? 15;
                               return Card(
