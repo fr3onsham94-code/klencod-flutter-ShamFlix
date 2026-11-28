@@ -413,7 +413,7 @@ Deno.serve(async (req: Request) => {
   const {data:sectionMonitors,error:sectionListError}=await sectionQuery;
   if(sectionListError)return json({error:sectionListError.message},500);
   let processedSectionMonitors = 0;
-  for(const monitor of (processedSeriesMonitors === 0 ? sectionMonitors || [] : [])){
+  for(const monitor of (sectionMonitors || [])){
     const last=monitor.last_checked_at?new Date(monitor.last_checked_at).getTime():0;
     const interval=Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
     if(!force&&last&&now-last<interval)continue;
