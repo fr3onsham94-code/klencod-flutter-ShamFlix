@@ -47,6 +47,13 @@ void main() {
       ), isFalse);
     });
 
+    test('rejects a category URL when the server returns an Akwam login page', () {
+      expect(ContentPageImportService.isRejectedContentHtml(
+        'https://akwam.ss/category/movies',
+        '<html><head><title>تسجيل الدخول - أكوام</title></head></html>',
+      ), isTrue);
+    });
+
     test('rejects login routes on other sites too', () {
       expect(ContentPageImportService.isRejectedContentPage(
         'https://example.com/user/login', title: 'Welcome',
