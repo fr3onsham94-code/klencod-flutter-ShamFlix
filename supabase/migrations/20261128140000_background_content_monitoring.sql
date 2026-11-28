@@ -60,9 +60,9 @@ create policy "Admins can view content monitor runs"
   for select to authenticated
   using (public.is_app_admin());
 
--- Run short batches frequently; each source still respects its own 15-minute interval.
-select cron.alter_job(1, schedule := '* * * * *');
-select cron.alter_job(2, schedule := '* * * * *');
+-- Run bounded batches every two minutes; each source still respects its own 15-minute interval.
+select cron.alter_job(1, schedule := '*/2 * * * *');
+select cron.alter_job(2, schedule := '*/2 * * * *');
 select cron.alter_job(4, schedule := '*/15 * * * *');
 
 create or replace function public.finish_content_monitor_run_when_complete()
