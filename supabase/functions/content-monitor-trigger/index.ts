@@ -101,7 +101,25 @@ Deno.serve(async (req: Request) => {
     .insert({ triggered_by: user.id, status: "running" })
     .select("id")
     .single();
-  if (insertError || !run?.id) return json({ error: insertError?.message || "تعذر إنشاء مهمة الفحص" }, 500);
+  if (insertError?.code === "23505") {
+    const { data: concurrentRun } = await db.from("content_monitor_runs")
+      .select("id,status")
+      .eq("status", "running")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (concurrentRun) {
+      return json({
+        success: true,
+        run_id: concurrentRun.id,
+        status: "running",
+        already_running: true,
+      }, 202);
+    }
+  }
+  if (insertError || !run?.id) {
+    return json({ error: insertError?.message || "تعذر إنشاء مهمة الفحص" }, 500);
+  }
 
   const runId = String(run.id);
   const authorization = req.headers.get("authorization") || "";
