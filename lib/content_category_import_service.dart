@@ -37,6 +37,15 @@ class ContentCategoryImportService {
         scanIncomplete = true;
         break;
       }
+      if (ContentPageImportService.isRejectedContentHtml(current.toString(), html)) {
+        if (candidates.isEmpty) {
+          throw const ContentPageNotImportableException(
+            'الموقع أعاد صفحة تسجيل الدخول أو الصفحة الرئيسية بدلاً من صفحة القسم.',
+          );
+        }
+        scanIncomplete = true;
+        break;
+      }
       for (final candidate in _extractCards(html, current, itemLimit)) {
         candidates.putIfAbsent(candidate['page_url'] as String, () => candidate);
         if (candidates.length >= itemLimit) break;
@@ -214,7 +223,8 @@ class ContentCategoryImportService {
           RegExp(r'^(next|التالي|التالية|›|»|→)$', caseSensitive: false).hasMatch(label);
       if (!isNext) continue;
       final uri = _validatedCandidate(base, href);
-      if (uri != null && uri.host == base.host) return uri;
+      if (uri != null && uri.host == base.host &&
+          !ContentPageImportService.isRejectedContentPage(uri.toString())) return uri;
     }
     return null;
   }
