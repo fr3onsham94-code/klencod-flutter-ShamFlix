@@ -3309,21 +3309,28 @@ class _DetailsPageState extends State<DetailsPage> {
     if (!_isDirectMediaUrl(url)) {
       if ((contentType == 'movie' || contentType == 'episode') &&
           (uri.scheme == 'http' || uri.scheme == 'https')) {
-        // Keep source identity in the internal player so a failed embed/page
-        // link can trigger the same managed-source refresh flow.
-        Navigator.push(context, MaterialPageRoute(
-          builder: (_) => ShamFlixPlayerPage(
-            url: url,
-            title: title,
-            servers: servers,
-            initialServerIndex: initialServerIndex,
-            progressKey: progressKey,
-            contentType: contentType,
-            contentId: contentId,
-            episodeQueue: episodeQueue,
-            episodeIndex: episodeIndex,
+        // First resolve public player/embed pages automatically. If extraction
+        // fails, the resolver offers the original page for manual inspection.
+        final resolved = await Navigator.push<Map<String, dynamic>>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ShamFlixServerResolverPage(url: url, title: title),
           ),
-        ));
+        );
+        if (!mounted || resolved == null) return;
+        final resolvedUrl = resolved['url']?.toString().trim() ?? '';
+        if (resolvedUrl.isEmpty || !_isDirectMediaUrl(resolvedUrl)) return;
+        await _startPlayback(
+          resolvedUrl,
+          title,
+          servers: servers,
+          initialServerIndex: initialServerIndex,
+          progressKey: progressKey,
+          contentType: contentType,
+          contentId: contentId,
+          episodeQueue: episodeQueue,
+          episodeIndex: episodeIndex,
+        );
       } else if (uri.scheme == 'http' || uri.scheme == 'https') {
         Navigator.push(context, MaterialPageRoute(
           builder: (_) => ShamFlixWebPage(url: url, title: title, playerOnly: true),
@@ -6240,6 +6247,60 @@ class _ShamFlixServerResolverPageState extends State<ShamFlixServerResolverPage>
   });
   try {
     performance.getEntriesByType('resource').forEach(entry => addMedia(entry.name));
+  } catch (_) {}
+
+  // Read public source metadata exposed by common HTML5 player APIs.
+  // This only inspects values already exposed to the page; it does not
+  // bypass DRM, authentication, encrypted media, or access controls.
+  const addPlayerValue = value => {
+    if (!value) return;
+    if (typeof value === 'string') { addMedia(value); return; }
+    if (Array.isArray(value)) { value.slice(0, 40).forEach(addPlayerValue); return; }
+    if (typeof value !== 'object') return;
+    Object.keys(value).slice(0, 80).forEach(key => {
+      const item = value[key];
+      if (/^(file|src|source|sources|hls|playlist|manifest|url|currentSrc|media)$/i.test(key)) {
+        if (typeof item === 'string' || Array.isArray(item)) addPlayerValue(item);
+        else if (item && typeof item === 'object') addPlayerValue(item);
+      }
+    });
+  };
+  try {
+    if (typeof window.jwplayer === 'function') {
+      const jw = window.jwplayer();
+      if (jw) {
+        if (typeof jw.getPlaylist === 'function') addPlayerValue(jw.getPlaylist());
+        if (typeof jw.getConfig === 'function') addPlayerValue(jw.getConfig());
+      }
+    }
+  } catch (_) {}
+  try {
+    if (window.videojs && typeof window.videojs.getPlayers === 'function') {
+      Object.values(window.videojs.getPlayers()).forEach(player => {
+        try {
+          if (typeof player.currentSrc === 'function') addMedia(player.currentSrc());
+          if (typeof player.src === 'function') addPlayerValue(player.src());
+          if (typeof player.currentSources === 'function') addPlayerValue(player.currentSources());
+        } catch (_) {}
+      });
+    }
+  } catch (_) {}
+  try {
+    const globals = [window.player, window.theoplayer, window.kalturaPlayer,
+      window.flowplayer, window.clapprPlayer, window.mangomoloPlayer];
+    globals.forEach(player => {
+      if (!player || typeof player !== 'object') return;
+      try {
+        if (typeof player.currentSrc === 'function') addMedia(player.currentSrc());
+        if (typeof player.getSource === 'function') addPlayerValue(player.getSource());
+        if (typeof player.getSources === 'function') addPlayerValue(player.getSources());
+        if (typeof player.getConfig === 'function') addPlayerValue(player.getConfig());
+        if (player.source) addPlayerValue(player.source);
+        if (player.sources) addPlayerValue(player.sources);
+        if (player.options) addPlayerValue(player.options);
+        if (player.config) addPlayerValue(player.config);
+      } catch (_) {}
+    });
   } catch (_) {}
   const html = document.documentElement ? document.documentElement.innerHTML : '';
   const patterns = [
