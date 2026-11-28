@@ -66,6 +66,11 @@ class ContentPageImportService {
     return false;
   }
 
+  static bool isRejectedContentHtml(String rawUrl, String html) {
+    final title = _parseHtml(html)['title']?.toString();
+    return isRejectedContentPage(rawUrl, title: title);
+  }
+
   static bool _isAkwamHost(String host) {
     final value = host.toLowerCase();
     return value == 'akwam.ss' || value.endsWith('.akwam.ss') ||
