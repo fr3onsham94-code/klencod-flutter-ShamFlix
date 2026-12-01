@@ -378,15 +378,13 @@ Deno.serve(async (req: Request) => {
           if (duplicateError) throw duplicateError;
           if (oldEpisode) {
             const primaryUrl = await replaceEpisodePageServers(db,oldEpisode.id,episode.sourcePageUrl,episode.sources);
-            const {error:updateEpisode}=await db.from("episodes").update({
-              title:"الحلقة "+episode.number,
-              stream_url:primaryUrl || episode.streamUrl,
-              source_page_url:episode.sourcePageUrl,
-              source_monitor_enabled:true,
-              source_monitor_interval_minutes:monitor.check_interval_minutes,
-              source_page_checked_at:new Date().toISOString(),
-              source_page_last_error:null,
-            }).eq("id",oldEpisode.id);
+            const episodeUpdates:Record<string,unknown>={
+              title:"الحلقة "+episode.number,source_page_url:episode.sourcePageUrl,
+              source_monitor_enabled:true,source_monitor_interval_minutes:monitor.check_interval_minutes,
+              source_page_checked_at:new Date().toISOString(),source_page_last_error:null,
+            };
+            if(primaryUrl || episode.streamUrl) episodeUpdates.stream_url=primaryUrl || episode.streamUrl;
+            const {error:updateEpisode}=await db.from("episodes").update(episodeUpdates).eq("id",oldEpisode.id);
             if(updateEpisode)throw updateEpisode;
             summary.skipped++; continue;
           }
@@ -531,12 +529,13 @@ Deno.serve(async (req: Request) => {
               const {data:oldEpisode,error:de}=await db.from("episodes").select("id").eq("season_id",seasonId).eq("episode_number",episode.number).maybeSingle();if(de)throw de;
               if(oldEpisode){
                 const primaryUrl=await replaceEpisodePageServers(db,oldEpisode.id,episode.sourcePageUrl,episode.sources);
-                const {error:updateEpisode}=await db.from("episodes").update({
-                   title:"الحلقة "+episode.number,
-                   stream_url:primaryUrl||episode.streamUrl,source_page_url:episode.sourcePageUrl,
-                  source_monitor_enabled:true,source_monitor_interval_minutes:monitor.check_interval_minutes,
-                  source_page_checked_at:new Date().toISOString(),source_page_last_error:null,
-                }).eq("id",oldEpisode.id);if(updateEpisode)throw updateEpisode;
+                const episodeUpdates:Record<string,unknown>={
+                   title:"الحلقة "+episode.number,source_page_url:episode.sourcePageUrl,
+                   source_monitor_enabled:true,source_monitor_interval_minutes:monitor.check_interval_minutes,
+                   source_page_checked_at:new Date().toISOString(),source_page_last_error:null,
+                 };
+                 if(primaryUrl || episode.streamUrl) episodeUpdates.stream_url=primaryUrl||episode.streamUrl;
+                 const {error:updateEpisode}=await db.from("episodes").update(episodeUpdates).eq("id",oldEpisode.id);if(updateEpisode)throw updateEpisode;
                 summary.skipped++;continue;
               }
               const {data:savedEpisode,error:ei}=await db.from("episodes").insert({
