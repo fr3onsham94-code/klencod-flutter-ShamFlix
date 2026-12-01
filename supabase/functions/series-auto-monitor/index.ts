@@ -151,7 +151,8 @@ function extractSources(html: string, base: URL) {
 
 async function inspectEpisode(link: {url:string;title:string;number:number}, host: string, fallbackSeason: number) {
   const page = await fetchHtml(link.url, host);
-  const title = titleFromHtml(page.html) || link.title || ("الحلقة " + link.number);
+  const sourceTitle = titleFromHtml(page.html) || link.title || "";
+  const title = "الحلقة " + link.number;
   let watchUrl: string | null = null;
   for (const m of page.html.matchAll(/<a\b[^>]*>/gi)) {
     const href = attrs(m[0]).href; if (!href) continue;
@@ -167,7 +168,7 @@ async function inspectEpisode(link: {url:string;title:string;number:number}, hos
   const unique = [...new Map(sources.map(s=>[s.url,s])).values()].slice(0,15);
   return {
     number: link.number,
-    seasonNumber: parseSeason(title + " " + link.url, fallbackSeason),
+    seasonNumber: parseSeason(sourceTitle + " " + link.url, fallbackSeason),
     title,
     sourcePageUrl: link.url,
     streamUrl: unique[0]?.url ?? null,
@@ -220,6 +221,27 @@ function findSeriesNext(html:string,base:URL):string|null{
   if(!a.href||!(rel.split(/\s+/).includes("next")||/^(next|التالي|التالية|›|»|→)$/i.test(label)))continue;
   try{const u=validateUrl(new URL(a.href,base).toString());if(u.hostname===base.hostname)return u.toString();}catch{}
  }return null;
+}
+
+
+async function collectEpisodeLinks(startHtml: string, startUrl: URL, host: string) {
+  const all = new Map<string,{url:string;title:string;number:number}>();
+  const visited = new Set<string>();
+  let next: string | null = startUrl.toString();
+  let html = startHtml;
+  let pageUrl = startUrl;
+  for (let pageNo = 0; pageNo < 20 && next && all.size < 5000; pageNo++) {
+    if (visited.has(next)) break;
+    visited.add(next);
+    if (pageNo > 0) {
+      const page = await fetchHtml(next, host);
+      html = page.html;
+      pageUrl = page.url;
+    }
+    for (const link of extractEpisodeLinks(html, pageUrl)) all.set(link.url, link);
+    next = findSeriesNext(html, pageUrl);
+  }
+  return [...all.values()].sort((a,b) => a.number-b.number);
 }
 
 async function replaceEpisodePageServers(db: any, episodeId: string, pageUrl: string, sources: {url:string;name:string}[]) {
@@ -339,7 +361,7 @@ Deno.serve(async (req: Request) => {
       for (const link of links) {
         try {
           const episode = await inspectEpisode(link,source.hostname,defaultSeason);
-          if (!episode.streamUrl) { summary.skipped++; continue; }
+          // Keep discovered episode even if its stream URL is not exposed yet.
           const {data:oldSeason,error:seasonReadError} = await db.from("seasons").select("id")
             .eq("series_id",monitor.series_id).eq("season_number",episode.seasonNumber).maybeSingle();
           if (seasonReadError) throw seasonReadError;
@@ -357,6 +379,7 @@ Deno.serve(async (req: Request) => {
           if (oldEpisode) {
             const primaryUrl = await replaceEpisodePageServers(db,oldEpisode.id,episode.sourcePageUrl,episode.sources);
             const {error:updateEpisode}=await db.from("episodes").update({
+              title:"الحلقة "+episode.number,
               stream_url:primaryUrl || episode.streamUrl,
               source_page_url:episode.sourcePageUrl,
               source_monitor_enabled:true,
@@ -368,8 +391,8 @@ Deno.serve(async (req: Request) => {
             summary.skipped++; continue;
           }
           const {data:saved,error:saveError} = await db.from("episodes").insert({
-            season_id:seasonId,episode_number:episode.number,title:episode.title||("الحلقة "+episode.number),
-            stream_url:episode.streamUrl,is_published:true,source_page_url:episode.sourcePageUrl,
+            season_id:seasonId,episode_number:episode.number,title:"الحلقة "+episode.number,
+                 stream_url:episode.streamUrl||null,is_published:true,source_page_url:episode.sourcePageUrl,
             source_monitor_enabled:true,source_monitor_interval_minutes:monitor.check_interval_minutes,
             source_page_checked_at:new Date().toISOString(),
           }).select("id").single();
@@ -497,11 +520,11 @@ Deno.serve(async (req: Request) => {
               packageLinks,{onConflict:"package_id,content_type,content_id",ignoreDuplicates:true});
             if(pkg)throw pkg;
           }
-          const links=extractEpisodeLinks(page.html,page.url);
-          for(const link of links){
+          const links=await collectEpisodeLinks(page.html,page.url,source.hostname);
+           for(const link of links){
             try{
               const episode=await inspectEpisode(link,source.hostname,parseSeason(meta.title+" "+page.html,1));
-              if(!episode.streamUrl){summary.skipped++;continue;}
+              // Keep all discovered episodes even if their stream URL is not exposed yet.
               const {data:oldSeason,error:sr}=await db.from("seasons").select("id").eq("series_id",seriesId).eq("season_number",episode.seasonNumber).maybeSingle();if(sr)throw sr;
               let seasonId=oldSeason?.id;
               if(!seasonId){const {data:s,error:si}=await db.from("seasons").insert({series_id:seriesId,season_number:episode.seasonNumber,name:"الموسم "+episode.seasonNumber}).select("id").single();if(si)throw si;seasonId=s.id;}
@@ -509,15 +532,16 @@ Deno.serve(async (req: Request) => {
               if(oldEpisode){
                 const primaryUrl=await replaceEpisodePageServers(db,oldEpisode.id,episode.sourcePageUrl,episode.sources);
                 const {error:updateEpisode}=await db.from("episodes").update({
-                  stream_url:primaryUrl||episode.streamUrl,source_page_url:episode.sourcePageUrl,
+                   title:"الحلقة "+episode.number,
+                   stream_url:primaryUrl||episode.streamUrl,source_page_url:episode.sourcePageUrl,
                   source_monitor_enabled:true,source_monitor_interval_minutes:monitor.check_interval_minutes,
                   source_page_checked_at:new Date().toISOString(),source_page_last_error:null,
                 }).eq("id",oldEpisode.id);if(updateEpisode)throw updateEpisode;
                 summary.skipped++;continue;
               }
               const {data:savedEpisode,error:ei}=await db.from("episodes").insert({
-                season_id:seasonId,episode_number:episode.number,title:episode.title||("الحلقة "+episode.number),
-                stream_url:episode.streamUrl,is_published:true,source_page_url:episode.sourcePageUrl,
+                season_id:seasonId,episode_number:episode.number,title:"الحلقة "+episode.number,
+                 stream_url:episode.streamUrl||null,is_published:true,source_page_url:episode.sourcePageUrl,
                 source_monitor_enabled:true,source_monitor_interval_minutes:monitor.check_interval_minutes,
                 source_page_checked_at:new Date().toISOString(),
               }).select("id").single();if(ei)throw ei;
