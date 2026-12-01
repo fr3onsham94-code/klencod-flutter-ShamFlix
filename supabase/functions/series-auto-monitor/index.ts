@@ -316,7 +316,7 @@ Deno.serve(async (req: Request) => {
       const visitedPages=new Set<string>();
       let nextPage:string|null=source.toString(),listingTitle="";
       let listingHtml="";
-      for(let pageNo=0;pageNo<3&&nextPage;pageNo++){
+      for(let pageNo=0;pageNo<20&&nextPage;pageNo++){
         if(visitedPages.has(nextPage))break;
         visitedPages.add(nextPage);
         const listing=await fetchHtml(nextPage,source.hostname);
@@ -336,7 +336,7 @@ Deno.serve(async (req: Request) => {
       if (seriesMeta.release_year) seriesUpdates.release_year = seriesMeta.release_year;
       const {error:seriesUpdateError} = await db.from("series").update(seriesUpdates).eq("id",monitor.series_id);
       if (seriesUpdateError) throw seriesUpdateError;
-      for (const link of links.slice(-2)) {
+      for (const link of links) {
         try {
           const episode = await inspectEpisode(link,source.hostname,defaultSeason);
           if (!episode.streamUrl) { summary.skipped++; continue; }
@@ -442,16 +442,14 @@ Deno.serve(async (req: Request) => {
     try{
       const source=validateUrl(monitor.source_url),cards=new Map<string,{url:string;title:string;poster:string}>(),visited=new Set<string>();
       let next:string|null=source.toString();
-      for(let pageNo=0;pageNo<3&&next&&cards.size<100;pageNo++){
+      for(let pageNo=0;pageNo<20&&next&&cards.size<500;pageNo++){
         if(visited.has(next))break;visited.add(next);
         const listing=await fetchHtml(next,source.hostname);
-        for(const card of extractSeriesCards(listing.html,listing.url)){cards.set(card.url,card);if(cards.size>=100)break;}
+        for(const card of extractSeriesCards(listing.html,listing.url)){cards.set(card.url,card);if(cards.size>=500)break;}
         next=findSeriesNext(listing.html,listing.url);
       }
       if(!cards.size)throw new Error("لم يتم العثور على روابط مسلسلات عامة واضحة في صفحة القسم");
-      let processed=0;
       for(const card of cards.values()){
-        if(processed>=2)break;
         try{
           const exists=await db.from("series").select("id").eq("source_page_url",card.url).maybeSingle();
           if(exists.error)throw exists.error;
@@ -500,7 +498,7 @@ Deno.serve(async (req: Request) => {
             if(pkg)throw pkg;
           }
           const links=extractEpisodeLinks(page.html,page.url);
-          for(const link of links.slice(-1)){
+          for(const link of links){
             try{
               const episode=await inspectEpisode(link,source.hostname,parseSeason(meta.title+" "+page.html,1));
               if(!episode.streamUrl){summary.skipped++;continue;}
@@ -530,7 +528,6 @@ Deno.serve(async (req: Request) => {
               added++;summary.added++;
             }catch(e){summary.failed++;errorMessage=e instanceof Error?e.message:"تعذر استيراد حلقة";}
           }
-          processed++;
         }catch(e){summary.failed++;errorMessage=e instanceof Error?e.message:"تعذر استيراد مسلسل";}
       }
     }catch(e){errorMessage=e instanceof Error?e.message:"تعذر فحص قسم المسلسلات";summary.failed++;}
