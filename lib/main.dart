@@ -3729,10 +3729,27 @@ class _ShamFlixPlayerSettingsPageState extends State<ShamFlixPlayerSettingsPage>
   String selectedPlayer = 'internal';
   bool loading = true;
 
+  Color get bg => AppTheme.sectionColor('settings', 'background');
+  Color get gold => AppTheme.sectionColor('settings', 'primary');
+  Color get panel => AppTheme.sectionColor('settings', 'panel');
+  Color get settingsText => AppTheme.sectionColor('settings', 'text');
+  Color get settingsSecondaryText => AppTheme.sectionColor('settings', 'secondaryText');
+
   @override
   void initState() {
     super.initState();
+    AppTheme.revision.addListener(_onThemeChanged);
     _load();
+  }
+
+  void _onThemeChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    AppTheme.revision.removeListener(_onThemeChanged);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -3758,13 +3775,13 @@ class _ShamFlixPlayerSettingsPageState extends State<ShamFlixPlayerSettingsPage>
       textDirection: appLocaleNotifier.value.languageCode == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
         backgroundColor: bg,
-        appBar: AppBar(backgroundColor: bg, title: Text(appText('إعدادات المشغل', 'Player Settings', 'Oynatıcı Ayarları'))),
+        appBar: AppBar(backgroundColor: bg, title: Text(appText('إعدادات المشغل', 'Player Settings', 'Oynatıcı Ayarları'), style: TextStyle(color: settingsText))),
         body: loading
             ? Center(child: CircularProgressIndicator(color: gold))
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Text(appText('اختر المشغل الافتراضي لجميع الأفلام والحلقات والقنوات', 'Choose the default player for movies, episodes and channels', 'Film, bölüm ve kanallar için varsayılan oynatıcıyı seçin'), style: TextStyle(color: Colors.white70)),
+                  Text(appText('اختر المشغل الافتراضي لجميع الأفلام والحلقات والقنوات', 'Choose the default player for movies, episodes and channels', 'Film, bölüm ve kanallar için varsayılan oynatıcıyı seçin'), style: TextStyle(color: settingsSecondaryText)),
                   const SizedBox(height: 14),
                   _playerOption('internal', 'المشغل الداخلي', 'تشغيل داخل تطبيق ShamFlix', Icons.smart_display),
                   _playerOption('vlc', 'VLC', 'يتطلب تثبيت تطبيق VLC', Icons.play_circle),
@@ -3783,8 +3800,8 @@ class _ShamFlixPlayerSettingsPageState extends State<ShamFlixPlayerSettingsPage>
         groupValue: selectedPlayer,
         activeColor: gold,
         secondary: Icon(icon, color: gold),
-        title: Text(title, style: TextStyle(color: Colors.white)),
-        subtitle: Text(subtitle, style: TextStyle(color: Colors.white70)),
+        title: Text(title, style: TextStyle(color: settingsText)),
+        subtitle: Text(subtitle, style: TextStyle(color: settingsSecondaryText)),
         onChanged: (next) { if (next != null) _save(next); },
       ),
     );
