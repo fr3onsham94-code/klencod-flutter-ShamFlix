@@ -188,7 +188,7 @@ class ShamFlixBackgroundImportService {
       .replaceAll('ـ', '').replaceAll(RegExp(r'[^a-z0-9\u0600-\u06FF]+'), '');
 
   static String _comparisonTitle(String value) => _normalize(value).replaceAll(
-      RegExp(r'(?:الموسم|موسم|season|الجزء|part)(?:الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|\\d+)?'),
+      RegExp(r'(?:الموسم|موسم|season|الجزء|part)(?:الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|\d+)?'),
       '');
 
   static double _titleSimilarity(String first, String second) {
