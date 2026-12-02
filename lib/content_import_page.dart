@@ -37,6 +37,8 @@ class _ContentImportPageState extends State<ContentImportPage> {
   String? error;
   Timer? _backgroundJobTimer;
   Map<String, dynamic>? backgroundJob;
+  final List<Map<String, dynamic>> _scanQueue = [];
+  bool _drainingScanQueue = false;
 
   double get _backgroundProgress {
     final total = (backgroundJob?['total'] as num?)?.toDouble() ?? 0;
@@ -230,39 +232,74 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> scan() async {
-    if (scanning || importing || _backgroundImportRunning) {
-      message('في عملية استيراد أو جلب جارية. انتظر حتى تنتهي قبل بدء عملية جديدة.', true);
+    if (importing || _backgroundImportRunning) {
+      message('لا يمكن إضافة جلب أثناء الاستيراد. انتظر حتى ينتهي الاستيراد الحالي.', true);
       return;
     }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
-    if (url.text.trim().isEmpty) {
+    final requestedUrl = url.text.trim();
+    final requestedPages = int.tryParse(pageCount.text.trim()) ?? 1;
+    if (requestedUrl.isEmpty) {
       message('أدخل رابط صفحة القسم', true);
       return;
     }
-    setState(() { scanning = true; items = []; selected.clear(); error = null; });
+    if (requestedPages < 1 || requestedPages > 100) {
+      message('عدد الصفحات يجب أن يكون بين 1 و100', true);
+      return;
+    }
+    setState(() {
+      _scanQueue.add({'url': requestedUrl, 'pages': requestedPages});
+    });
+    if (scanning || _drainingScanQueue) {
+      message('تمت إضافة عملية الجلب إلى الطابور؛ ستبدأ تلقائياً بعد انتهاء العمليات السابقة.');
+      return;
+    }
+    await _drainScanQueue();
+  }
+
+  Future<void> _drainScanQueue() async {
+    if (_drainingScanQueue || importing || _backgroundImportRunning) return;
+    _drainingScanQueue = true;
     try {
-      final requestedPages = int.tryParse(pageCount.text.trim()) ?? 1;
-      if (requestedPages < 1 || requestedPages > 100) {
-        throw Exception('عدد الصفحات يجب أن يكون بين 1 و100');
+      while (mounted && _scanQueue.isNotEmpty && !importing && !_backgroundImportRunning) {
+        final request = _scanQueue.removeAt(0);
+        final requestUrl = request['url'].toString();
+        final requestPages = request['pages'] as int;
+        setState(() {
+          scanning = true;
+          items = [];
+          selected.clear();
+          error = null;
+        });
+        try {
+          final foundItems = await ContentCategoryImportService.scan(
+            requestUrl,
+            pageLimit: requestPages,
+          );
+          if (!mounted) return;
+          setState(() {
+            items = foundItems
+                .map((item) => {...item, '_category_url': requestUrl})
+                .toList();
+            selected.addAll(foundItems.map((e) => e['page_url'].toString()));
+            previewExpanded = true;
+          });
+          final incomplete = foundItems.any((item) => item['_scan_incomplete'] == true);
+          message(foundItems.isEmpty
+              ? 'لم نعثر على عناصر في: $requestUrl'
+              : incomplete
+                  ? 'تم اكتشاف ${foundItems.length} عنصر، لكن تعذر الوصول إلى صفحة لاحقة.'
+                  : 'اكتمل الجلب: تم اكتشاف ${foundItems.length} عنصر.');
+        } catch (e) {
+          if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+        } finally {
+          if (mounted) setState(() => scanning = false);
+        }
       }
-      final foundItems = await ContentCategoryImportService.scan(
-        url.text.trim(), pageLimit: requestedPages,
-      );
-      if (!mounted) return;
-      setState(() {
-        items = foundItems;
-        selected.addAll(foundItems.map((e) => e['page_url'].toString()));
-        previewExpanded = true;
-      });
-      final incomplete = foundItems.any((item) => item['_scan_incomplete'] == true);
-      message(foundItems.isEmpty
-          ? 'لم نعثر على عناصر. قد يحتاج الموقع إلى محلّل خاص أو يمنع القراءة.'
-          : incomplete
-              ? 'تم اكتشاف ${foundItems.length} عنصر، لكن تعذر الوصول إلى صفحة لاحقة؛ يمكنك استيراد النتائج المكتشفة.'
-              : 'تم اكتشاف ' + foundItems.length.toString() + ' عنصر؛ راجع المعاينة.');
-    } catch (e) {
-      if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
-    } finally { if (mounted) setState(() => scanning = false); }
+    } finally {
+      _drainingScanQueue = false;
+      if (mounted) setState(() {});
+    }
   }
 
   String normalize(String value) => value.toLowerCase()
@@ -939,7 +976,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
                   labelText: 'عدد الصفحات المطلوب استيرادها',
                   hintText: 'مثلاً 20 أو 30 (من 1 إلى 100)',
                 ),
-                enabled: !scanning && !importing,
+                enabled: !importing,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
@@ -1076,10 +1113,14 @@ class _ContentImportPageState extends State<ContentImportPage> {
                   ),
               ],
               OutlinedButton.icon(
-                onPressed: scanning || importing || _backgroundImportRunning ? null : scan,
-                icon: scanning ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                onPressed: importing || _backgroundImportRunning ? null : scan,
+                icon: scanning ? const Icon(Icons.playlist_add)
                     : const Icon(Icons.travel_explore),
-                label: Text(scanning ? 'جارٍ فحص الموقع...' : 'فحص القسم وجلب المحتوى'),
+                label: Text(scanning
+                    ? 'إضافة جلب للطابور (${_scanQueue.length} منتظر)'
+                    : _scanQueue.isNotEmpty
+                        ? 'جلب التالي • ${_scanQueue.length} بالانتظار'
+                        : 'فحص القسم وجلب المحتوى'),
               ),
               Text('يفحص عدد الصفحات الذي تحدده (حتى 100 صفحة) ويجمع حتى ' + ContentCategoryImportService.maxItems.toString() +
                   ' عنصر على دفعات لتخفيف الضغط على الموقع والجهاز. في أكوام ينتقل تلقائياً من الصفحة الأولى إلى التالية بتغيير رقم page. قد تحتاج المواقع المعتمدة على JavaScript أو التي تمنع القراءة إلى محلّل خاص.',
