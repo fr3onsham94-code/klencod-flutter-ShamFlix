@@ -1434,6 +1434,8 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
   int gridColumns = 5;
   double sidebarWidth = 110;
   double sidebarButtonSize = 42;
+  double sidebarButtonX = 2;
+  double sidebarButtonY = 2;
   double packageFontSize = 11;
   double sectionFontSize = 12;
   double packageIconSize = 15;
@@ -1467,6 +1469,8 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
     setState(() {
       sidebarWidth = (prefs.getDouble('shamflix_catalog_sidebar_width') ?? 110).clamp(90, 160).toDouble();
       sidebarButtonSize = (prefs.getDouble('shamflix_catalog_sidebar_button') ?? 42).clamp(34, 56).toDouble();
+      sidebarButtonX = (prefs.getDouble('shamflix_catalog_button_x') ?? 2).clamp(0, 100).toDouble();
+      sidebarButtonY = (prefs.getDouble('shamflix_catalog_button_y') ?? 2).clamp(0, 100).toDouble();
       packageFontSize = (prefs.getDouble('shamflix_catalog_package_font') ?? 11).clamp(9, 15).toDouble();
       sectionFontSize = (prefs.getDouble('shamflix_catalog_section_font') ?? 12).clamp(10, 16).toDouble();
       packageIconSize = (prefs.getDouble('shamflix_catalog_package_icon') ?? 15).clamp(12, 22).toDouble();
@@ -2015,8 +2019,10 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                                 ),
                               ),
                               Positioned(
-                                left: sidebarOpen ? sidebarWidth + 8 : 8,
-                                top: 12,
+                                left: sidebarOpen
+                                    ? sidebarWidth + 8
+                                    : ((MediaQuery.of(context).size.width - sidebarButtonSize) * sidebarButtonX / 100).clamp(0, MediaQuery.of(context).size.width - sidebarButtonSize),
+                                top: ((MediaQuery.of(context).size.height - sidebarButtonSize - 90) * sidebarButtonY / 100).clamp(0, MediaQuery.of(context).size.height - sidebarButtonSize - 90),
                                 child: SizedBox(
                                   width: sidebarButtonSize,
                                   height: sidebarButtonSize,
@@ -2459,6 +2465,8 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
   String language = 'ar';
   double sidebarWidth = 110;
   double sidebarButtonSize = 42;
+  double sidebarButtonX = 2;
+  double sidebarButtonY = 2;
   double packageFontSize = 11;
   double sectionFontSize = 12;
   double packageIconSize = 15;
@@ -2490,6 +2498,8 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
       language = prefs.getString('shamflix_language') ?? 'ar';
       sidebarWidth = (prefs.getDouble('shamflix_catalog_sidebar_width') ?? 110).clamp(90, 160).toDouble();
       sidebarButtonSize = (prefs.getDouble('shamflix_catalog_sidebar_button') ?? 42).clamp(34, 56).toDouble();
+      sidebarButtonX = (prefs.getDouble('shamflix_catalog_button_x') ?? 2).clamp(0, 100).toDouble();
+      sidebarButtonY = (prefs.getDouble('shamflix_catalog_button_y') ?? 2).clamp(0, 100).toDouble();
       packageFontSize = (prefs.getDouble('shamflix_catalog_package_font') ?? 11).clamp(9, 15).toDouble();
       sectionFontSize = (prefs.getDouble('shamflix_catalog_section_font') ?? 12).clamp(10, 16).toDouble();
       packageIconSize = (prefs.getDouble('shamflix_catalog_package_icon') ?? 15).clamp(12, 22).toDouble();
@@ -2796,6 +2806,53 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
               title: Text(appText('فتح وإغلاق قائمة الباقات بالسحب', 'Swipe to open/close package menu', 'Paket menüsünü kaydırarak aç/kapat'), style: TextStyle(color: settingsText)),
               subtitle: Text(appText('اسحب يميناً أو يساراً لإظهار القائمة الجانبية أو إخفائها في الأفلام والمسلسلات والبث المباشر', 'Swipe horizontally to show or hide the package sidebar in Movies, Series and Live TV', 'Film, Dizi ve Canlı TV sayfalarında paket kenar çubuğunu yatay kaydırarak açıp kapatın'), style: TextStyle(color: settingsSecondaryText, fontSize: 12)),
               onChanged: _setSwipeSidebar,
+            ),
+          ),
+          Card(
+            color: panel,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Icon(Icons.open_with, color: gold),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(
+                      appText('موضع زر قائمة الباقات', 'Package Menu Button Position', 'Paket Menüsü Düğme Konumu'),
+                      style: TextStyle(color: settingsText, fontWeight: FontWeight.w600),
+                    )),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text(
+                    appText('حرّك الزر أفقياً وعمودياً، وسيُطبّق الموضع على الأفلام والمسلسلات والقنوات.', 'Move the button horizontally and vertically. The position applies to Movies, Series and Live TV.', 'Düğmeyi yatay ve dikey hareket ettirin. Konum Film, Dizi ve Canlı TV için geçerlidir.'),
+                    style: TextStyle(color: settingsSecondaryText, fontSize: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  _sidebarSlider(
+                    title: appText('يمين ↔ يسار', 'Left ↔ Right', 'Sol ↔ Sağ'),
+                    value: sidebarButtonX,
+                    min: 0,
+                    max: 100,
+                    unit: '%',
+                    onChanged: (value) {
+                      setState(() => sidebarButtonX = value);
+                      _saveSidebarSetting('shamflix_catalog_button_x', value);
+                    },
+                  ),
+                  _sidebarSlider(
+                    title: appText('أعلى ↕ أسفل', 'Top ↕ Bottom', 'Yukarı ↕ Aşağı'),
+                    value: sidebarButtonY,
+                    min: 0,
+                    max: 100,
+                    unit: '%',
+                    onChanged: (value) {
+                      setState(() => sidebarButtonY = value);
+                      _saveSidebarSetting('shamflix_catalog_button_y', value);
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
           Card(
@@ -3859,6 +3916,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   bool sidebarOpen=false;
   bool swipeSidebarEnabled = true;
   double sidebarWidth=110,sidebarButtonSize=42,packageFontSize=11,sectionFontSize=12,packageIconSize=15,packageItemHeight=38;
+  double sidebarButtonX=2, sidebarButtonY=2;
 
   @override
   void initState() {
@@ -3890,6 +3948,8 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
     setState(() {
       sidebarWidth = (prefs.getDouble('shamflix_catalog_sidebar_width') ?? 110).clamp(90, 160).toDouble();
       sidebarButtonSize = (prefs.getDouble('shamflix_catalog_sidebar_button') ?? 42).clamp(34, 56).toDouble();
+      sidebarButtonX = (prefs.getDouble('shamflix_catalog_button_x') ?? 2).clamp(0, 100).toDouble();
+      sidebarButtonY = (prefs.getDouble('shamflix_catalog_button_y') ?? 2).clamp(0, 100).toDouble();
       packageFontSize = (prefs.getDouble('shamflix_catalog_package_font') ?? 11).clamp(9, 15).toDouble();
       sectionFontSize = (prefs.getDouble('shamflix_catalog_section_font') ?? 12).clamp(10, 16).toDouble();
       packageIconSize = (prefs.getDouble('shamflix_catalog_package_icon') ?? 15).clamp(12, 22).toDouble();
@@ -4460,8 +4520,10 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                     ),
                   _liveFloatingMenu(),
                   Positioned(
-                    left: sidebarOpen ? sidebarWidth + 8 : 8,
-                    top: 12,
+                    left: sidebarOpen
+                        ? sidebarWidth + 8
+                        : ((MediaQuery.of(context).size.width - sidebarButtonSize) * sidebarButtonX / 100).clamp(0, MediaQuery.of(context).size.width - sidebarButtonSize),
+                    top: ((MediaQuery.of(context).size.height - sidebarButtonSize - 90) * sidebarButtonY / 100).clamp(0, MediaQuery.of(context).size.height - sidebarButtonSize - 90),
                     child: SizedBox(
                       width: sidebarButtonSize,
                       height: sidebarButtonSize,
