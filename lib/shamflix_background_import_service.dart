@@ -204,7 +204,7 @@ class ShamFlixBackgroundImportService {
     final type = job['content_type'] == 'series' ? 'series' : 'movie';
     final table = type == 'movie' ? 'movies' : 'series';
     final items = (job['items'] as List? ?? []).whereType<Map>()
-        .map((v) => Map<String, dynamic>.from(v)).toList();
+        .map((v) => Map<String, dynamic>.from(v)).toList().reversed.toList();
     final packages = (job['package_ids'] as List? ?? []).map((v) => v.toString()).toList();
     final categories = (job['categories'] as List? ?? []).map((v) => v.toString()).toList();
     final rows = await AuthService.client.from(table).select('id,title,release_year');
