@@ -24,6 +24,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
   List<Map<String, dynamic>> items = [];
   final Set<String> selected = {};
   bool loadingPackages = true, scanning = false, importing = false, publish = true;
+  bool previewExpanded = false;
   bool monitorSeries = true;
   bool monitorMovies = true;
   int monitorInterval = 15;
@@ -36,6 +37,56 @@ class _ContentImportPageState extends State<ContentImportPage> {
   String? error;
   Timer? _backgroundJobTimer;
   Map<String, dynamic>? backgroundJob;
+  final List<Map<String, dynamic>> _scanQueue = [];
+  bool _drainingScanQueue = false;
+  bool _manualScanLeaseHeld = false;
+  DateTime? _lastScanLeaseRenewal;
+
+  Future<void> _setManualScanLease(bool active) async {
+    final now = DateTime.now().toUtc();
+    await AuthService.client.from('content_scan_control').upsert({
+      'id': true,
+      'scan_active': active,
+      'lease_expires_at': active
+          ? now.add(const Duration(minutes: 3)).toIso8601String()
+          : null,
+      'updated_at': now.toIso8601String(),
+    }, onConflict: 'id');
+    _manualScanLeaseHeld = active;
+  }
+
+  Future<void> _renewManualScanLease() async {
+    final now = DateTime.now();
+    if (_lastScanLeaseRenewal != null &&
+        now.difference(_lastScanLeaseRenewal!) < const Duration(seconds: 30)) {
+      return;
+    }
+    await _setManualScanLease(true);
+    _lastScanLeaseRenewal = now;
+  }
+
+  Future<void> _waitForAutomaticMonitoring() async {
+    var notified = false;
+    while (mounted) {
+      final checks = await Future.wait([
+        AuthService.client.from('content_monitor_runs').select('id')
+            .eq('status', 'running').limit(1),
+        AuthService.client.from('movie_source_monitors').select('id')
+            .eq('last_status', 'running').limit(1),
+        AuthService.client.from('series_source_monitors').select('id')
+            .eq('last_status', 'running').limit(1),
+        AuthService.client.from('series_section_monitors').select('id')
+            .eq('last_status', 'running').limit(1),
+      ]);
+      final busy = checks.any((rows) => rows.isNotEmpty);
+      if (!busy) return;
+      if (!notified) {
+        message('بانتظار انتهاء فحص المراقبة التلقائي قبل بدء الجلب.');
+        notified = true;
+      }
+      await Future.delayed(const Duration(seconds: 4));
+    }
+  }
 
   double get _backgroundProgress {
     final total = (backgroundJob?['total'] as num?)?.toDouble() ?? 0;
@@ -160,6 +211,10 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> startBackgroundImport() async {
+    if (scanning || importing || _backgroundImportRunning) {
+      message('لا يمكن بدء استيراد جديد قبل انتهاء العملية الحالية.', true);
+      return;
+    }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
     final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList();
     if (chosen.isEmpty || packageIds.isEmpty) {
@@ -167,6 +222,24 @@ class _ContentImportPageState extends State<ContentImportPage> {
       return;
     }
     try {
+      // Background workers cannot pause to ask the admin how to handle each duplicate.
+      // Require foreground import when a likely duplicate exists so the choice is explicit.
+      final table = type == 'movie' ? 'movies' : 'series';
+      final existingRows = await AuthService.client.from(table).select('title,release_year');
+      final existingRecords = existingRows.map((row) => Map<String, dynamic>.from(row)).toList();
+      final hasLikelyDuplicate = chosen.any((item) {
+        final title = item['title']?.toString().trim() ?? '';
+        final year = item['release_year']?.toString() ?? '';
+        return existingRecords.any((record) {
+          final oldYear = record['release_year']?.toString() ?? '';
+          final yearsCompatible = oldYear.isEmpty || year.isEmpty || oldYear == year;
+          return yearsCompatible && _titleSimilarity(title, record['title']?.toString() ?? '') >= 0.78;
+        });
+      });
+      if (hasLikelyDuplicate) {
+        message('يوجد فيلم أو مسلسل مشابه محفوظ مسبقاً. استخدم الاستيراد المباشر لاختيار: إلغاء، نسخة جديدة، أو إضافته إلى الباقة المحددة.', true);
+        return;
+      }
       await ShamFlixBackgroundImportService.start(
         items: chosen,
         packageIds: packageIds.toList(),
@@ -196,41 +269,95 @@ class _ContentImportPageState extends State<ContentImportPage> {
           .order('sort_order').order('created_at');
       packages = rows.map((e) => Map<String, dynamic>.from(e)).toList();
       packageIds.clear();
-      if (packages.isNotEmpty) packageIds.add(packages.first['id'].toString());
       error = null;
     } catch (e) { error = 'تعذر تحميل الباقات: $e'; }
     if (mounted) setState(() => loadingPackages = false);
   }
 
+  bool get _backgroundImportRunning {
+    final status = backgroundJob?['status']?.toString();
+    return status == 'queued' || status == 'running';
+  }
+
   Future<void> scan() async {
-    if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
-    if (url.text.trim().isEmpty || packageIds.isEmpty) {
-      message(packageIds.isEmpty ? 'أنشئ باقة واختر باقة واحدة على الأقل' : 'أدخل رابط صفحة القسم', true);
+    if (importing || _backgroundImportRunning) {
+      message('لا يمكن إضافة جلب أثناء الاستيراد. انتظر حتى ينتهي الاستيراد الحالي.', true);
       return;
     }
-    setState(() { scanning = true; items = []; selected.clear(); error = null; });
+    if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
+    final requestedUrl = url.text.trim();
+    final requestedPages = int.tryParse(pageCount.text.trim()) ?? 1;
+    if (requestedUrl.isEmpty) {
+      message('أدخل رابط صفحة القسم', true);
+      return;
+    }
+    if (requestedPages < 1 || requestedPages > 100) {
+      message('عدد الصفحات يجب أن يكون بين 1 و100', true);
+      return;
+    }
+    setState(() {
+      _scanQueue.add({'url': requestedUrl, 'pages': requestedPages});
+    });
+    if (scanning || _drainingScanQueue) {
+      message('تمت إضافة عملية الجلب إلى الطابور؛ ستبدأ تلقائياً بعد انتهاء العمليات السابقة.');
+      return;
+    }
+    await _drainScanQueue();
+  }
+
+  Future<void> _drainScanQueue() async {
+    if (_drainingScanQueue || importing || _backgroundImportRunning) return;
+    _drainingScanQueue = true;
     try {
-      final requestedPages = int.tryParse(pageCount.text.trim()) ?? 1;
-      if (requestedPages < 1 || requestedPages > 100) {
-        throw Exception('عدد الصفحات يجب أن يكون بين 1 و100');
+      await _waitForAutomaticMonitoring();
+      if (!mounted || _scanQueue.isEmpty) return;
+      await _setManualScanLease(true);
+      while (mounted && _scanQueue.isNotEmpty && !importing && !_backgroundImportRunning) {
+        final request = _scanQueue.removeAt(0);
+        final requestUrl = request['url'].toString();
+        final requestPages = request['pages'] as int;
+        setState(() {
+          scanning = true;
+          error = null;
+        });
+        try {
+          final foundItems = await ContentCategoryImportService.scan(
+            requestUrl,
+            pageLimit: requestPages,
+            onProgress: _renewManualScanLease,
+          );
+          if (!mounted) return;
+          setState(() {
+            final knownUrls = items
+                .map((item) => item['page_url']?.toString() ?? '')
+                .toSet();
+            final newItems = foundItems
+                .where((item) => !knownUrls.contains(item['page_url']?.toString() ?? ''))
+                .map((item) => {...item, '_category_url': requestUrl})
+                .toList();
+            items.addAll(newItems);
+            selected.addAll(newItems.map((e) => e['page_url'].toString()));
+            previewExpanded = true;
+          });
+          final incomplete = foundItems.any((item) => item['_scan_incomplete'] == true);
+          message(foundItems.isEmpty
+              ? 'لم نعثر على عناصر في: $requestUrl'
+              : incomplete
+                  ? 'تم اكتشاف ${foundItems.length} عنصر، لكن تعذر الوصول إلى صفحة لاحقة.'
+                  : 'اكتمل الجلب: تم اكتشاف ${foundItems.length} عنصر.');
+        } catch (e) {
+          if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+        } finally {
+          if (mounted) setState(() => scanning = false);
+        }
       }
-      final foundItems = await ContentCategoryImportService.scan(
-        url.text.trim(), pageLimit: requestedPages,
-      );
-      if (!mounted) return;
-      setState(() {
-        items = foundItems;
-        selected.addAll(foundItems.map((e) => e['page_url'].toString()));
-      });
-      final incomplete = foundItems.any((item) => item['_scan_incomplete'] == true);
-      message(foundItems.isEmpty
-          ? 'لم نعثر على عناصر. قد يحتاج الموقع إلى محلّل خاص أو يمنع القراءة.'
-          : incomplete
-              ? 'تم اكتشاف ${foundItems.length} عنصر، لكن تعذر الوصول إلى صفحة لاحقة؛ يمكنك استيراد النتائج المكتشفة.'
-              : 'تم اكتشاف ' + foundItems.length.toString() + ' عنصر؛ راجع المعاينة.');
-    } catch (e) {
-      if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
-    } finally { if (mounted) setState(() => scanning = false); }
+    } finally {
+      if (_manualScanLeaseHeld) {
+        try { await _setManualScanLease(false); } catch (_) {}
+      }
+      _drainingScanQueue = false;
+      if (mounted) setState(() {});
+    }
   }
 
   String normalize(String value) => value.toLowerCase()
@@ -300,8 +427,9 @@ class _ContentImportPageState extends State<ContentImportPage> {
               ],
             ]),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'skip'}), child: const Text('تجاهل')),
-              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'new'}), child: const Text('إضافة كعمل جديد')),
+              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'skip'}), child: const Text('إلغاء الاستيراد')),
+              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'add_to_packages', 'content_id': selectedId}), child: const Text('إضافة للباقة المحددة')),
+              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'new'}), child: const Text('إضافة كنسخة جديدة')), 
               if (allowSeasonMerge)
                 FilledButton(onPressed: () {
                   final season = int.tryParse(seasonController.text.trim());
@@ -579,9 +707,16 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> importSelected() async {
+    if (scanning || importing || _backgroundImportRunning) {
+      message('انتظر حتى ينتهي جلب الصفحات أو الاستيراد الجاري أولاً.', true);
+      return;
+    }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
     final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList();
-    if (chosen.isEmpty || packageIds.isEmpty) return;
+    if (chosen.isEmpty || packageIds.isEmpty) {
+      message(packageIds.isEmpty ? 'اختر باقة واحدة على الأقل قبل الحفظ' : 'حدد العناصر التي تريد استيرادها', true);
+      return;
+    }
     setState(() { importing = true; imported = 0; duplicates = 0; failed = 0; monitorsCreated = 0; monitorFailures = 0; movieMonitorCreated = 0; movieMonitorFailures = 0; });
     try {
       final table = type == 'movie' ? 'movies' : 'series';
@@ -600,8 +735,14 @@ class _ContentImportPageState extends State<ContentImportPage> {
       var episodeServerCount = 0;
       var episodeImportFailures = 0;
       var episodesWithoutServers = 0;
-      for (final item in chosen) {
+      for (var itemIndex = 0; itemIndex < chosen.length; itemIndex++) {
         if (!mounted) break;
+        // Process large imports in groups of 50 with a brief yield between groups.
+        if (itemIndex > 0 && itemIndex % 50 == 0) {
+          if (mounted) setState(() {});
+          await Future.delayed(const Duration(milliseconds: 250));
+        }
+        final item = chosen[itemIndex];
         final title = (item['title']?.toString() ?? '').trim();
         if (ContentPageImportService.isRejectedContentPage(
           item['page_url']?.toString() ?? '', title: title,
@@ -636,6 +777,11 @@ class _ContentImportPageState extends State<ContentImportPage> {
           final choice = await _askDuplicateAction(title, similarMatches, type == 'series');
           final action = choice?['action']?.toString() ?? 'skip';
           if (action == 'skip') {
+            setState(() => duplicates++);
+            continue;
+          }
+          if (action == 'add_to_packages') {
+            await _ensureContentInPackages(type, choice!['content_id'].toString());
             setState(() => duplicates++);
             continue;
           }
@@ -690,9 +836,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
             'poster_url': emptyNull(item['poster_url']),
             'backdrop_url': emptyNull(item['backdrop_url']),
             'description': emptyNull(item['description']),
-            'category': selectedCategories.isNotEmpty
-                ? selectedCategories.join('، ')
-                : emptyNull(item['category']),
+            'category': _categoriesForItem(item),
             'release_year': year,
             'rating': double.tryParse(item['rating']?.toString() ?? ''),
             'director': emptyNull(item['director']),
@@ -832,6 +976,14 @@ class _ContentImportPageState extends State<ContentImportPage> {
     finally { if (mounted) setState(() => importing = false); }
   }
 
+  String? _categoriesForItem(Map<String, dynamic> item) {
+    final values = <String>{};
+    final raw = item['category']?.toString() ?? '';
+    values.addAll(raw.split(RegExp(r'[,،|;؛]+')).map((v) => v.trim()).where((v) => v.isNotEmpty));
+    values.addAll(selectedCategories);
+    return values.isEmpty ? null : values.join('، ');
+  }
+
   dynamic emptyNull(dynamic value) {
     final text = value?.toString().trim() ?? '';
     return text.isEmpty ? null : text;
@@ -882,7 +1034,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
                   labelText: 'عدد الصفحات المطلوب استيرادها',
                   hintText: 'مثلاً 20 أو 30 (من 1 إلى 100)',
                 ),
-                enabled: !scanning && !importing,
+                enabled: !importing,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
@@ -1019,13 +1171,17 @@ class _ContentImportPageState extends State<ContentImportPage> {
                   ),
               ],
               OutlinedButton.icon(
-                onPressed: scanning || importing ? null : scan,
-                icon: scanning ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                onPressed: importing || _backgroundImportRunning ? null : scan,
+                icon: scanning ? const Icon(Icons.playlist_add)
                     : const Icon(Icons.travel_explore),
-                label: Text(scanning ? 'جارٍ فحص الموقع...' : 'فحص القسم وجلب المحتوى'),
+                label: Text(scanning
+                    ? 'إضافة جلب للطابور (${_scanQueue.length} منتظر)'
+                    : _scanQueue.isNotEmpty
+                        ? 'جلب التالي • ${_scanQueue.length} بالانتظار'
+                        : 'فحص القسم وجلب المحتوى'),
               ),
               Text('يفحص عدد الصفحات الذي تحدده (حتى 100 صفحة) ويجمع حتى ' + ContentCategoryImportService.maxItems.toString() +
-                  ' عنصراً. في أكوام ينتقل تلقائياً من الصفحة الأولى إلى التالية بتغيير رقم page. قد تحتاج المواقع المعتمدة على JavaScript أو التي تمنع القراءة إلى محلّل خاص.',
+                  ' عنصر على دفعات لتخفيف الضغط على الموقع والجهاز. في أكوام ينتقل تلقائياً من الصفحة الأولى إلى التالية بتغيير رقم page. قد تحتاج المواقع المعتمدة على JavaScript أو التي تمنع القراءة إلى محلّل خاص.',
                 style: TextStyle(color: AppTheme.secondaryText, fontSize: 11, height: 1.5)),
             ]),
           )),
@@ -1033,36 +1189,55 @@ class _ContentImportPageState extends State<ContentImportPage> {
             padding: const EdgeInsets.all(12), child: Text(error!, style: const TextStyle(color: Colors.redAccent)),
           )),
           if (items.isNotEmpty) ...[
-            Card(color: panel, child: Row(children: [
-              Expanded(child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text('المعاينة (' + items.length.toString() + ')', style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
-              )),
-              TextButton(onPressed: importing ? null : () => setState(() {
-                if (selected.length == items.length) { selected.clear(); }
-                else { selected.addAll(items.map((e) => e['page_url'].toString())); }
-              }), child: Text(selected.length == items.length ? 'إلغاء الكل' : 'تحديد الكل')),
-            ])),
-            ...items.map((item) {
-              final page = item['page_url'].toString();
-              final poster = item['poster_url']?.toString() ?? '';
-              return Card(color: panel, child: CheckboxListTile(
-                value: selected.contains(page), activeColor: accent,
-                onChanged: importing ? null : (v) => setState(() {
-                  if (v == true) selected.add(page); else selected.remove(page);
-                }),
-                title: Text(item['title']?.toString() ?? 'بدون عنوان', style: TextStyle(color: AppTheme.text)),
-                subtitle: Text([
-                  if ((item['release_year']?.toString() ?? '').isNotEmpty) item['release_year'].toString(),
-                  if ((item['category']?.toString() ?? '').isNotEmpty) item['category'].toString(),
-                ].join(' • '), style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
-                secondary: poster.isEmpty ? Icon(Icons.movie, color: accent)
-                    : Image.network(poster, width: 48, height: 68, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Icon(Icons.movie, color: accent)),
-              ));
-            }),
+            Card(
+              color: panel,
+              child: ExpansionTile(
+                initiallyExpanded: previewExpanded,
+                onExpansionChanged: (expanded) => setState(() => previewExpanded = expanded),
+                title: Text('معاينة المحتوى (${items.length})', style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
+                subtitle: Text('تم تحديد ${selected.length} من ${items.length} • افتح القائمة لاختيار ما تريد', style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: importing ? null : () => setState(() {
+                        if (selected.length == items.length) { selected.clear(); }
+                        else { selected.addAll(items.map((e) => e['page_url'].toString())); }
+                      }),
+                      child: Text(selected.length == items.length ? 'إلغاء تحديد الكل' : 'تحديد الكل'),
+                    ),
+                  ),
+                  SizedBox(
+                    height: 420,
+                    child: ListView.builder(
+                      itemCount: items.length,
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        final page = item['page_url'].toString();
+                        final poster = item['poster_url']?.toString() ?? '';
+                        return CheckboxListTile(
+                          value: selected.contains(page),
+                          activeColor: accent,
+                          onChanged: importing ? null : (v) => setState(() {
+                            if (v == true) selected.add(page); else selected.remove(page);
+                          }),
+                          title: Text(item['title']?.toString() ?? 'بدون عنوان', style: TextStyle(color: AppTheme.text)),
+                          subtitle: Text([
+                            if ((item['release_year']?.toString() ?? '').isNotEmpty) item['release_year'].toString(),
+                            if ((item['category']?.toString() ?? '').isNotEmpty) item['category'].toString(),
+                          ].join(' • '), style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                          secondary: poster.isEmpty ? Icon(Icons.movie, color: accent)
+                              : Image.network(poster, width: 48, height: 68, fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Icon(Icons.movie, color: accent)),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
             FilledButton.icon(
-              onPressed: importing || selected.isEmpty ? null : importSelected,
+              onPressed: scanning || importing || _backgroundImportRunning || selected.isEmpty ? null : importSelected,
               icon: importing ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.cloud_upload_outlined),
               label: Text(importing ? 'جارٍ الاستيراد...' : 'استيراد ونشر ' + selected.length.toString() + ' عنصر'),
@@ -1070,7 +1245,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: importing || selected.isEmpty ? null : startBackgroundImport,
+              onPressed: scanning || importing || _backgroundImportRunning || selected.isEmpty ? null : startBackgroundImport,
               icon: const Icon(Icons.downloading_outlined),
               label: const Text('استيراد بالخلفية'),
             ),

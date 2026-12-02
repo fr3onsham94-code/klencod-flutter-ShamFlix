@@ -73,6 +73,17 @@ Deno.serve(async (req: Request) => {
   const db = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
   const user = await adminUser(db, req);
   if (!user) return json({ error: "Admin authorization required" }, 403);
+  const { data: scanControl, error: scanControlError } = await db
+    .from("content_scan_control")
+    .select("scan_active,lease_expires_at")
+    .eq("id", true)
+    .maybeSingle();
+  if (scanControlError) return json({ error: scanControlError.message }, 500);
+  const scanLeaseExpiry = scanControl?.lease_expires_at
+    ? Date.parse(String(scanControl.lease_expires_at)) : 0;
+  if (scanControl?.scan_active === true && scanLeaseExpiry > Date.now()) {
+    return json({ success: true, status: "paused_for_manual_scan", paused: true }, 202);
+  }
 
   const { data: activeRun, error: activeError } = await db.from("content_monitor_runs")
     .select("id,status,started_at")

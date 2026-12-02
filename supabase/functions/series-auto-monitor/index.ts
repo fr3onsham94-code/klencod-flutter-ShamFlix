@@ -299,6 +299,17 @@ Deno.serve(async (req: Request) => {
     : {data:false,error:null};
   const adminAuthorized = tokenValid !== true && await verifyAdminBearer(db,req);
   if ((tokenError || tokenValid !== true) && !adminAuthorized) return json({error:"Unauthorized"},401);
+  const { data: scanControl, error: scanControlError } = await db
+    .from("content_scan_control")
+    .select("scan_active,lease_expires_at")
+    .eq("id", true)
+    .maybeSingle();
+  if (scanControlError) return json({ error: scanControlError.message }, 500);
+  const scanLeaseExpiry = scanControl?.lease_expires_at
+    ? Date.parse(String(scanControl.lease_expires_at)) : 0;
+  if (scanControl?.scan_active === true && scanLeaseExpiry > Date.now()) {
+    return json({ success: true, status: "paused_for_manual_scan", paused: true }, 202);
+  }
   let body: Record<string,unknown> = {};
   try { body = await req.json(); } catch {}
   const force = adminAuthorized && body.force === true;

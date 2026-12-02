@@ -7038,6 +7038,7 @@ class _ShamFlixWebPageState extends State<ShamFlixWebPage> {
 class ShamFlixSearch extends SearchDelegate {
   String categoryFilter = 'الكل';
   String yearFilter = '';
+  List<String> availableCategories = ['الكل'];
 
   Future<List<Map<String, dynamic>>> searchContent() async {
     final movieResults = await SupabaseService.getMovies();
@@ -7047,6 +7048,19 @@ class ShamFlixSearch extends SearchDelegate {
       ...movieResults.map((item) => {...item, '_isSeries': false}),
       ...seriesResults.map((item) => {...item, '_isSeries': true}),
     ];
+
+    final categories = <String>{'الكل'};
+    for (final item in allResults) {
+      categories.addAll(valueOf(item['category'])
+          .split(RegExp(r'[,،|;؛]+'))
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty));
+    }
+    availableCategories = categories.toList()..sort((a, b) {
+      if (a == 'الكل') return -1;
+      if (b == 'الكل') return 1;
+      return a.compareTo(b);
+    });
 
     final searchText = query.trim().toLowerCase();
 
@@ -7069,6 +7083,20 @@ class ShamFlixSearch extends SearchDelegate {
 
 
   Future<void> openFilters(BuildContext context) async {
+    final currentMovies = await SupabaseService.getMovies();
+    final currentSeries = await SupabaseService.getSeries();
+    final categorySet = <String>{'الكل'};
+    for (final item in [...currentMovies, ...currentSeries]) {
+      categorySet.addAll(valueOf(item['category'])
+          .split(RegExp(r'[,،|;؛]+'))
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty));
+    }
+    availableCategories = categorySet.toList()..sort((a, b) {
+      if (a == 'الكل') return -1;
+      if (b == 'الكل') return 1;
+      return a.compareTo(b);
+    });
     final yearController = TextEditingController(text: yearFilter);
     var selectedCategory = categoryFilter;
     await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(
@@ -7078,7 +7106,7 @@ class ShamFlixSearch extends SearchDelegate {
           DropdownButtonFormField<String>(
             value: selectedCategory, dropdownColor: panel,
             decoration: InputDecoration(labelText: 'التصنيف', labelStyle: TextStyle(color: Colors.white70)),
-            items: const ['الكل', 'أكشن', 'دراما', 'كوميديا', 'رعب', 'خيال علمي']
+            items: availableCategories
               .map((value) => DropdownMenuItem(value: value, child: Text(value, style: TextStyle(color: Colors.white)))).toList(),
             onChanged: (value) => setDialogState(() => selectedCategory = value ?? 'الكل')),
           const SizedBox(height: 12),

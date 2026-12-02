@@ -194,6 +194,30 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
     } catch (e) { _message('تعذر تحديث فترة الفحص: $e', true); }
   }
 
+  Future<void> _deletePageMonitor(Map<String, dynamic> item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: panel,
+        title: const Text('إزالة مراقبة المسلسل؟'),
+        content: const Text('سيتم حذف متابعة صفحة المسلسل فقط. يبقى المسلسل والحلقات وسيرفرات التشغيل في المكتبة.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red), child: const Text('حذف المراقبة')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await AuthService.client.from('series_source_monitors').delete()
+          .eq('id', item['id'].toString());
+      if (!mounted) return;
+      setState(() => seriesPageMonitors.removeWhere((row) => row['id'] == item['id']));
+      _message('تم حذف مراقبة صفحة المسلسل');
+    } catch (e) { _message('تعذر حذف المراقبة: $e', true); }
+  }
+
   Future<void> _delete(Map<String, dynamic> item) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -322,6 +346,11 @@ class _SeriesMonitorPageState extends State<SeriesMonitorPage> {
                                       Expanded(child: Text(title, style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold))),
                                       Icon(active ? Icons.check_circle : Icons.pause_circle,
                                         color: active ? Colors.green : Colors.orangeAccent, size: 19),
+                                      IconButton(
+                                        tooltip: 'حذف مراقبة المسلسل',
+                                        onPressed: () => _deletePageMonitor(item),
+                                        icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
+                                      ),
                                     ]),
                                     SelectableText(item['source_url']?.toString() ?? '',
                                       textDirection: TextDirection.ltr,
