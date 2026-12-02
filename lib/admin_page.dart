@@ -5512,6 +5512,11 @@ class _AdminPageState extends State<AdminPage> {
                 onPressed: loadPresence,
                 icon: Icon(Icons.refresh, color: adminGold),
               ),
+            if (isBlocked)
+              IconButton(
+                onPressed: _loadBlockedTitles,
+                icon: Icon(Icons.refresh, color: adminGold),
+              ),
           ],
         ),
         floatingActionButton: isMovies || isCatalog
@@ -5551,7 +5556,9 @@ class _AdminPageState extends State<AdminPage> {
                               ? Icons.live_tv_outlined
                               : isChannels
                                   ? Icons.tv
-                                  : Icons.people_outline,
+                                  : isBlocked
+                                      ? Icons.block
+                                      : Icons.people_outline,
                       color: adminGold,
                       size: 30,
                     ),
@@ -5575,9 +5582,11 @@ class _AdminPageState extends State<AdminPage> {
                               ? '${series.length} مسلسل'
                               : isChannels
                                   ? '${channels.length} قناة'
-                                  : isUsers
-                                      ? '${users.length} مستخدم'
-                                      : '${filteredUsers.length} نتيجة',
+                                  : isBlocked
+                                      ? '${blockedTitles.length} عنوان'
+                                      : isUsers
+                                          ? '${users.length} مستخدم'
+                                          : '${filteredUsers.length} نتيجة',
                       style: TextStyle(
                         color: adminGold,
                         fontWeight: FontWeight.bold,
