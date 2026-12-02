@@ -115,8 +115,9 @@ class ShamFlixBackgroundImportService {
     required int movieMonitorInterval,
     required String categoryUrl,
     int pageLimit = 1,
+    bool scanOnly = false,
   }) async {
-    if ((items.isEmpty && categoryUrl.trim().isEmpty) || packageIds.isEmpty) {
+    if ((items.isEmpty && categoryUrl.trim().isEmpty) || (!scanOnly && packageIds.isEmpty)) {
       throw Exception('أدخل رابط القسم واختر باقة واحدة على الأقل');
     }
     if (pageLimit < 1 || pageLimit > 100) throw Exception('عدد الصفحات يجب أن يكون بين 1 و100');
@@ -128,7 +129,7 @@ class ShamFlixBackgroundImportService {
     final job = <String, dynamic>{
       'id': DateTime.now().microsecondsSinceEpoch.toString(),
       'status': 'queued', 'content_type': contentType,
-      'items': items, 'scan_in_background': items.isEmpty,
+      'items': items, 'scan_in_background': items.isEmpty, 'scan_only': scanOnly,
       'page_limit': pageLimit, 'package_ids': packageIds, 'categories': categories,
       'publish': publish, 'monitor_series': monitorSeries, 'monitor_movies': monitorMovies,
       'series_monitor_interval': seriesMonitorInterval,
@@ -278,10 +279,18 @@ class ShamFlixBackgroundImportService {
       job['items'] = items;
       job['total'] = items.length;
       job['processed'] = 0;
-      job['phase'] = 'import';
+      job['phase'] = job['scan_only'] == true ? 'scan_completed' : 'import';
       job['scan_completed_at'] = DateTime.now().toIso8601String();
-      job['message'] = 'اكتمل الفحص: تم العثور على ${items.length} عنصر، وبدأ الاستيراد';
+      job['message'] = job['scan_only'] == true
+          ? 'اكتمل الفحص بالخلفية: تم العثور على ${items.length} عنصر'
+          : 'اكتمل الفحص: تم العثور على ${items.length} عنصر، وبدأ الاستيراد';
       await _saveIfCurrent(job, expectedJobId);
+      if (job['scan_only'] == true) {
+        job['status'] = 'completed';
+        job['completed_at'] = DateTime.now().toIso8601String();
+        await _saveIfCurrent(job, expectedJobId);
+        return;
+      }
       if (items.isEmpty) {
         job['status'] = 'completed';
         job['message'] = 'اكتمل الفحص ولم يتم العثور على عناصر';
