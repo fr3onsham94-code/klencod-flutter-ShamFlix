@@ -510,24 +510,13 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       _message(urlError, error: true);
       return;
     }
-    final isNumberedHls = RegExp(r'/UMStream/\d+/index\.m3u8?$', caseSensitive: false)
-        .hasMatch(Uri.parse(url).path);
     setState(() => _saving = true);
     try {
-      await AuthService.client.from('tv_channel_sources').insert({
-        'name': name,
-        'source_type': 'm3u_url',
-        'playlist_url': url,
-        'is_active': true,
-      });
+      final numberedPattern = RegExp(r'/UMStream/\d+/index\.m3u8?(?:\?.*)?
       _nameController.clear();
       _urlController.clear();
       await _loadSources();
-      if (mounted) {
-        _message(isNumberedHls
-            ? 'تمت إضافة مصدر القنوات المرقّم؛ جارٍ فحص الأرقام واكتشاف القنوات...'
-            : 'تمت إضافة مصدر M3U؛ جارٍ استيراد قنواته...');
-      }
+      if (mounted) _message(isNumberedHls ? 'تمت إضافة مصدر القنوات المرقّم؛ جارٍ فحص الأرقام واكتشاف القنوات...' : 'تمت إضافة مصدر M3U؛ جارٍ استيراد قنواته...');
       await _syncNow();
     } catch (e) {
       _message('تعذرت إضافة المصدر: $e', error: true);
