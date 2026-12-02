@@ -586,6 +586,14 @@ class _ContentImportPageState extends State<ContentImportPage> {
       final table = type == 'movie' ? 'movies' : 'series';
       final rows = await AuthService.client.from(table).select();
       final existingRecords = rows.map((row) => Map<String, dynamic>.from(row)).toList();
+      final blockedRows = await AuthService.client
+          .from('blocked_content_titles')
+          .select('normalized_title')
+          .eq('content_type', type);
+      final blockedTitles = blockedRows
+          .map((row) => row['normalized_title']?.toString() ?? '')
+          .where((value) => value.isNotEmpty)
+          .toSet();
       var akwamSeriesCount = 0;
       var episodeCount = 0;
       var episodeServerCount = 0;
@@ -601,6 +609,10 @@ class _ContentImportPageState extends State<ContentImportPage> {
           continue;
         }
         if (title.isEmpty) { setState(() => failed++); continue; }
+        if (blockedTitles.contains(normalize(title))) {
+          setState(() => duplicates++);
+          continue;
+        }
         final year = int.tryParse(item['release_year']?.toString() ?? '');
         final similarMatches = existingRecords.map((record) {
           final titleVariants = [record['title'], record['title_en'], record['original_title']]
