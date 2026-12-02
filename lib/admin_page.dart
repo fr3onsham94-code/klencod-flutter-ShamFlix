@@ -776,14 +776,32 @@ class _AdminPageState extends State<AdminPage> {
             DropdownButtonFormField<String>(
               value: selectedThemeSection,
               dropdownColor: adminPanel,
-              style: TextStyle(color: adminText),
+              iconEnabledColor: adminGold,
+              style: TextStyle(color: adminText, fontSize: 14),
               decoration: InputDecoration(
                 labelText: 'القسم المراد تخصيص ألوانه',
                 labelStyle: TextStyle(color: adminSecondaryText),
-                enabledBorder: const OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
-                focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: adminGold)),
-              ),              items: sections.entries.map((entry) => DropdownMenuItem(value: entry.key, child: Text(entry.value))).toList(),
-              onChanged: (value) { if (value != null) setState(() => selectedThemeSection = value); },
+                enabledBorder: OutlineInputBorder(
+                  borderSide: BorderSide(color: adminBorder),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderSide: BorderSide(color: adminGold, width: 1.5),
+                ),
+              ),
+              items: sections.entries
+                  .map((entry) => DropdownMenuItem<String>(
+                        value: entry.key,
+                        child: Text(
+                          entry.value,
+                          style: TextStyle(color: adminText, fontSize: 14),
+                        ),
+                      ))
+                  .toList(),
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => selectedThemeSection = value);
+                }
+              },
             ),
             const SizedBox(height: 14),
             for (final entry in AppTheme.colorLabels.entries)
