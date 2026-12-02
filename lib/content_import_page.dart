@@ -318,8 +318,6 @@ class _ContentImportPageState extends State<ContentImportPage> {
         final requestPages = request['pages'] as int;
         setState(() {
           scanning = true;
-          items = [];
-          selected.clear();
           error = null;
         });
         try {
@@ -330,10 +328,15 @@ class _ContentImportPageState extends State<ContentImportPage> {
           );
           if (!mounted) return;
           setState(() {
-            items = foundItems
+            final knownUrls = items
+                .map((item) => item['page_url']?.toString() ?? '')
+                .toSet();
+            final newItems = foundItems
+                .where((item) => !knownUrls.contains(item['page_url']?.toString() ?? ''))
                 .map((item) => {...item, '_category_url': requestUrl})
                 .toList();
-            selected.addAll(foundItems.map((e) => e['page_url'].toString()));
+            items.addAll(newItems);
+            selected.addAll(newItems.map((e) => e['page_url'].toString()));
             previewExpanded = true;
           });
           final incomplete = foundItems.any((item) => item['_scan_incomplete'] == true);
