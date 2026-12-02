@@ -39,6 +39,43 @@ class _ContentImportPageState extends State<ContentImportPage> {
   Map<String, dynamic>? backgroundJob;
   final List<Map<String, dynamic>> _scanQueue = [];
   bool _drainingScanQueue = false;
+  bool _manualScanLeaseHeld = false;
+
+  Future<void> _setManualScanLease(bool active) async {
+    final now = DateTime.now().toUtc();
+    await AuthService.client.from('content_scan_control').upsert({
+      'id': true,
+      'scan_active': active,
+      'lease_expires_at': active
+          ? now.add(const Duration(minutes: 3)).toIso8601String()
+          : null,
+      'updated_at': now.toIso8601String(),
+    }, onConflict: 'id');
+    _manualScanLeaseHeld = active;
+  }
+
+  Future<void> _waitForAutomaticMonitoring() async {
+    var notified = false;
+    while (mounted) {
+      final checks = await Future.wait([
+        AuthService.client.from('content_monitor_runs').select('id')
+            .eq('status', 'running').limit(1),
+        AuthService.client.from('movie_source_monitors').select('id')
+            .eq('last_status', 'running').limit(1),
+        AuthService.client.from('series_source_monitors').select('id')
+            .eq('last_status', 'running').limit(1),
+        AuthService.client.from('series_section_monitors').select('id')
+            .eq('last_status', 'running').limit(1),
+      ]);
+      final busy = checks.any((rows) => rows.isNotEmpty);
+      if (!busy) return;
+      if (!notified) {
+        message('بانتظار انتهاء فحص المراقبة التلقائي قبل بدء الجلب.');
+        notified = true;
+      }
+      await Future.delayed(const Duration(seconds: 4));
+    }
+  }
 
   double get _backgroundProgress {
     final total = (backgroundJob?['total'] as num?)?.toDouble() ?? 0;
@@ -261,6 +298,9 @@ class _ContentImportPageState extends State<ContentImportPage> {
     if (_drainingScanQueue || importing || _backgroundImportRunning) return;
     _drainingScanQueue = true;
     try {
+      await _waitForAutomaticMonitoring();
+      if (!mounted || _scanQueue.isEmpty) return;
+      await _setManualScanLease(true);
       while (mounted && _scanQueue.isNotEmpty && !importing && !_backgroundImportRunning) {
         final request = _scanQueue.removeAt(0);
         final requestUrl = request['url'].toString();
@@ -275,6 +315,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
           final foundItems = await ContentCategoryImportService.scan(
             requestUrl,
             pageLimit: requestPages,
+            onProgress: () => _setManualScanLease(true),
           );
           if (!mounted) return;
           setState(() {
@@ -297,6 +338,9 @@ class _ContentImportPageState extends State<ContentImportPage> {
         }
       }
     } finally {
+      if (_manualScanLeaseHeld) {
+        try { await _setManualScanLease(false); } catch (_) {}
+      }
       _drainingScanQueue = false;
       if (mounted) setState(() {});
     }
