@@ -623,8 +623,14 @@ class _ContentImportPageState extends State<ContentImportPage> {
       var episodeServerCount = 0;
       var episodeImportFailures = 0;
       var episodesWithoutServers = 0;
-      for (final item in chosen) {
+      for (var itemIndex = 0; itemIndex < chosen.length; itemIndex++) {
         if (!mounted) break;
+        // Process large imports in groups of 50 with a brief yield between groups.
+        if (itemIndex > 0 && itemIndex % 50 == 0) {
+          if (mounted) setState(() {});
+          await Future.delayed(const Duration(milliseconds: 250));
+        }
+        final item = chosen[itemIndex];
         final title = (item['title']?.toString() ?? '').trim();
         if (ContentPageImportService.isRejectedContentPage(
           item['page_url']?.toString() ?? '', title: title,
@@ -1059,7 +1065,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
                 label: Text(scanning ? 'جارٍ فحص الموقع...' : 'فحص القسم وجلب المحتوى'),
               ),
               Text('يفحص عدد الصفحات الذي تحدده (حتى 100 صفحة) ويجمع حتى ' + ContentCategoryImportService.maxItems.toString() +
-                  ' عنصراً. في أكوام ينتقل تلقائياً من الصفحة الأولى إلى التالية بتغيير رقم page. قد تحتاج المواقع المعتمدة على JavaScript أو التي تمنع القراءة إلى محلّل خاص.',
+                  ' عنصر على دفعات لتخفيف الضغط على الموقع والجهاز. في أكوام ينتقل تلقائياً من الصفحة الأولى إلى التالية بتغيير رقم page. قد تحتاج المواقع المعتمدة على JavaScript أو التي تمنع القراءة إلى محلّل خاص.',
                 style: TextStyle(color: AppTheme.secondaryText, fontSize: 11, height: 1.5)),
             ]),
           )),
