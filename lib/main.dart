@@ -2716,7 +2716,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
             max: max,
             divisions: (max - min).round(),
             activeColor: gold,
-            inactiveColor: settingsText24,
+            inactiveColor: Colors.white24,
             onChanged: onChanged,
           ),
         ],
