@@ -16,6 +16,7 @@ class ContentImportPage extends StatefulWidget {
 class _ContentImportPageState extends State<ContentImportPage> {
   final url = TextEditingController();
   final category = TextEditingController();
+  final pageCount = TextEditingController(text: '1');
   final Set<String> selectedCategories = {};
   String type = 'movie';
   final Set<String> packageIds = {};
@@ -59,6 +60,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
     _backgroundJobTimer?.cancel();
     url.dispose();
     category.dispose();
+    pageCount.dispose();
     super.dispose();
   }
 
@@ -208,7 +210,13 @@ class _ContentImportPageState extends State<ContentImportPage> {
     }
     setState(() { scanning = true; items = []; selected.clear(); error = null; });
     try {
-      final foundItems = await ContentCategoryImportService.scan(url.text.trim());
+      final requestedPages = int.tryParse(pageCount.text.trim()) ?? 1;
+      if (requestedPages < 1 || requestedPages > 100) {
+        throw Exception('عدد الصفحات يجب أن يكون بين 1 و100');
+      }
+      final foundItems = await ContentCategoryImportService.scan(
+        url.text.trim(), pageLimit: requestedPages,
+      );
       if (!mounted) return;
       setState(() {
         items = foundItems;
@@ -852,6 +860,18 @@ class _ContentImportPageState extends State<ContentImportPage> {
                 style: TextStyle(color: AppTheme.text),
                 decoration: const InputDecoration(labelText: 'رابط صفحة القسم', hintText: 'https://example.com/indian-movies')),
               const SizedBox(height: 12),
+              TextField(
+                controller: pageCount,
+                keyboardType: TextInputType.number,
+                textDirection: TextDirection.ltr,
+                style: TextStyle(color: AppTheme.text),
+                decoration: const InputDecoration(
+                  labelText: 'عدد الصفحات المطلوب استيرادها',
+                  hintText: 'مثلاً 20 أو 30 (من 1 إلى 100)',
+                ),
+                enabled: !scanning && !importing,
+              ),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: type, dropdownColor: panel,
                 decoration: const InputDecoration(labelText: 'نوع المحتوى'),
@@ -991,9 +1011,8 @@ class _ContentImportPageState extends State<ContentImportPage> {
                     : const Icon(Icons.travel_explore),
                 label: Text(scanning ? 'جارٍ فحص الموقع...' : 'فحص القسم وجلب المحتوى'),
               ),
-              Text('يفحص حتى ' + ContentCategoryImportService.maxPages.toString() +
-                  ' صفحات ويجمع حتى ' + ContentCategoryImportService.maxItems.toString() +
-                  ' عنصراً. قد تحتاج المواقع المعتمدة على JavaScript أو التي تمنع القراءة إلى محلّل خاص.',
+              Text('يفحص عدد الصفحات الذي تحدده (حتى 100 صفحة) ويجمع حتى ' + ContentCategoryImportService.maxItems.toString() +
+                  ' عنصراً. في أكوام ينتقل تلقائياً من الصفحة الأولى إلى التالية بتغيير رقم page. قد تحتاج المواقع المعتمدة على JavaScript أو التي تمنع القراءة إلى محلّل خاص.',
                 style: TextStyle(color: AppTheme.secondaryText, fontSize: 11, height: 1.5)),
             ]),
           )),
