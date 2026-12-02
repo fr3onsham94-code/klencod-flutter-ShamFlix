@@ -72,7 +72,7 @@ class AppTheme {
     'settings_border': '#333333',
     'settings_badge': '#E50914',
     'settings_packageBorder': '#555555',
-    'settings_packageBorder': '#555555',
+
 
     // ألوان مستقلة للشريط السفلي.
     'bottomNavigation_background': '#191919',
