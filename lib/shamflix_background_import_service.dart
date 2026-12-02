@@ -71,8 +71,12 @@ class ShamFlixBackgroundImportService {
 
   static Future<Map<String, dynamic>?> currentJob() async {
     final all = await jobs();
+    // Show the actively running job before newer jobs waiting in the queue.
     for (final job in all) {
-      if (['queued', 'running'].contains(job['status'])) return job;
+      if (job['status'] == 'running') return job;
+    }
+    for (final job in all) {
+      if (job['status'] == 'queued') return job;
     }
     return all.isEmpty ? null : all.first;
   }
