@@ -304,7 +304,7 @@ class _AdminPageState extends State<AdminPage> {
             child: ListTile(
               leading: Icon(isSeries ? Icons.live_tv_outlined : Icons.movie_outlined, color: adminGold),
               title: Text(item['title']?.toString() ?? '', style: TextStyle(color: adminText, fontWeight: FontWeight.bold)),
-              subtitle: Text(isSeries ? 'مسلسل محظور' : 'فيلم محظور', style: TextStyle(color: AppTheme.secondaryText)),
+              subtitle: Text(isSeries ? 'مسلسل محظور' : 'فيلم محظور', style: TextStyle(color: adminSecondaryText)),
               trailing: TextButton(
                 onPressed: () => _unblockContentTitle(item),
                 child: const Text('فك الحظر'),
@@ -644,7 +644,7 @@ class _AdminPageState extends State<AdminPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: adminPanel,
-        title: Text('اختيار لون: $label', style: TextStyle(color: AppTheme.text)),
+        title: Text('اختيار لون: $label', style: TextStyle(color: adminText)),
         content: SizedBox(
           width: 320,
           child: SingleChildScrollView(
@@ -706,7 +706,7 @@ class _AdminPageState extends State<AdminPage> {
         child: Row(
           children: [
             Expanded(
-              child: Text(label, style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.w600)),
+              child: Text(label, style: TextStyle(color: adminText, fontWeight: FontWeight.w600)),
             ),
             Container(
               width: 38,
@@ -719,7 +719,7 @@ class _AdminPageState extends State<AdminPage> {
               child: const Icon(Icons.palette_outlined, color: Colors.white, size: 19),
             ),
             const SizedBox(width: 8),
-            Icon(Icons.chevron_left, color: AppTheme.secondaryText),
+            Icon(Icons.chevron_left, color: adminSecondaryText),
           ],
         ),
       ),
@@ -737,7 +737,7 @@ class _AdminPageState extends State<AdminPage> {
             Text('ألوان أسماء البطاقات', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold, fontSize: 15)),
             const SizedBox(height: 5),
             Text('تخصيص خلفية شريط الاسم ولون الكتابة بشكل مستقل، دون تغيير ألوان بقية التطبيق.',
-              style: TextStyle(color: AppTheme.secondaryText, fontSize: 12, height: 1.5)),
+              style: TextStyle(color: adminSecondaryText, fontSize: 12, height: 1.5)),
             const SizedBox(height: 12),
             _cardColorOption('mediaTitleBackground', 'خلفية أسماء الأفلام والمسلسلات'),
             const SizedBox(height: 8),
@@ -751,7 +751,7 @@ class _AdminPageState extends State<AdminPage> {
               onPressed: themeSaving ? null : saveThemePalette,
               icon: const Icon(Icons.save),
               label: Text(themeSaving ? 'جارٍ الحفظ...' : 'حفظ ألوان البطاقات'),
-              style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+              style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
             ),
           ],
         ),
@@ -771,15 +771,15 @@ class _AdminPageState extends State<AdminPage> {
           children: [
             Text('تخصيص ألوان التطبيق', style: TextStyle(color: adminGold, fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            Text('اختر القسم ثم عدّل ألوان عناصره بشكل مستقل. التغيير يظهر مباشرة قبل الحفظ.', style: TextStyle(color: AppTheme.secondaryText, fontSize: 12, height: 1.5)),
+            Text('اختر القسم ثم عدّل ألوان عناصره بشكل مستقل. التغيير يظهر مباشرة قبل الحفظ.', style: TextStyle(color: adminSecondaryText, fontSize: 12, height: 1.5)),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               value: selectedThemeSection,
               dropdownColor: adminPanel,
-              style: TextStyle(color: AppTheme.text),
+              style: TextStyle(color: adminText),
               decoration: InputDecoration(
                 labelText: 'القسم المراد تخصيص ألوانه',
-                labelStyle: TextStyle(color: AppTheme.secondaryText),
+                labelStyle: TextStyle(color: adminSecondaryText),
                 enabledBorder: const OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
                 focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: adminGold)),
               ),              items: sections.entries.map((entry) => DropdownMenuItem(value: entry.key, child: Text(entry.value))).toList(),
@@ -807,9 +807,9 @@ class _AdminPageState extends State<AdminPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(entry.value, style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.w600)),
+                              Text(entry.value, style: TextStyle(color: adminText, fontWeight: FontWeight.w600)),
                               const SizedBox(height: 3),
-                              Text('اضغط لاختيار لون من القائمة', style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                              Text('اضغط لاختيار لون من القائمة', style: TextStyle(color: adminSecondaryText, fontSize: 11)),
                             ],
                           ),
                         ),
@@ -824,7 +824,7 @@ class _AdminPageState extends State<AdminPage> {
                           child: const Icon(Icons.palette_outlined, color: Colors.white, size: 20),
                         ),
                         const SizedBox(width: 8),
-                        Icon(Icons.chevron_left, color: AppTheme.secondaryText),
+                        Icon(Icons.chevron_left, color: adminSecondaryText),
                       ],
                     ),
                   ),
@@ -859,7 +859,7 @@ class _AdminPageState extends State<AdminPage> {
               onPressed: themeSaving ? null : saveThemePalette,
               icon: const Icon(Icons.save),
               label: Text(themeSaving ? 'جارٍ الحفظ...' : 'حفظ الألوان'),
-              style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+              style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
             ),
             TextButton.icon(
               onPressed: themeSaving ? null : () async {
@@ -873,7 +873,7 @@ class _AdminPageState extends State<AdminPage> {
                 await saveThemePalette();
               },
               icon: const Icon(Icons.restart_alt),
-              label: Text('استعادة ألوان هذا القسم', style: TextStyle(color: AppTheme.secondaryText)),
+              label: Text('استعادة ألوان هذا القسم', style: TextStyle(color: adminSecondaryText)),
             ),
           ],
         ),
@@ -888,7 +888,7 @@ class _AdminPageState extends State<AdminPage> {
       children: [
         Text(title, style: TextStyle(color: adminGold, fontSize: 15, fontWeight: FontWeight.bold)),
         const SizedBox(height: 3),
-        Text(subtitle, style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+        Text(subtitle, style: TextStyle(color: adminSecondaryText, fontSize: 11)),
       ],
     ),
   );
@@ -908,10 +908,10 @@ class _AdminPageState extends State<AdminPage> {
           tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
           leading: Icon(icon, color: adminGold),
-          title: Text(title, style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold)),
-          subtitle: Text(subtitle, style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+          title: Text(title, style: TextStyle(color: adminText, fontWeight: FontWeight.bold)),
+          subtitle: Text(subtitle, style: TextStyle(color: adminSecondaryText, fontSize: 11)),
           iconColor: adminGold,
-          collapsedIconColor: AppTheme.secondaryText,
+          collapsedIconColor: adminSecondaryText,
           children: children,
         ),
       ),
@@ -956,7 +956,7 @@ class _AdminPageState extends State<AdminPage> {
             title: Text(
               'إظهار تصنيف البوستر',
               style: TextStyle(
-                color: AppTheme.text,
+                color: adminText,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -964,7 +964,7 @@ class _AdminPageState extends State<AdminPage> {
               showCategoryBadge
                   ? 'الليبل الأساسي ظاهر على بوسترات الأفلام والمسلسلات والقنوات'
                   : 'الليبل مخفي عن جميع المستخدمين',
-              style: TextStyle(color: AppTheme.secondaryText),
+              style: TextStyle(color: adminSecondaryText),
             ),
             secondary: Icon(Icons.local_offer_outlined, color: adminGold),
           ),
@@ -991,7 +991,7 @@ class _AdminPageState extends State<AdminPage> {
                       child: Text(
                         'عدد البوسترات في كل صف',
                         style: TextStyle(
-                          color: AppTheme.text,
+                          color: adminText,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -1001,7 +1001,7 @@ class _AdminPageState extends State<AdminPage> {
                 const SizedBox(height: 8),
                 Text(
                   'إعداد موحّد يطبّق على جميع باقات الأفلام والمسلسلات وقنوات البث المباشر. كلما زاد العدد صغر حجم البوستر أو بطاقة القناة مع الحفاظ على التناسب.',
-                  style: TextStyle(color: AppTheme.secondaryText, fontSize: 12, height: 1.5),
+                  style: TextStyle(color: adminSecondaryText, fontSize: 12, height: 1.5),
                 ),
                 const SizedBox(height: 12),
                 if (catalogGridColumnsLoading)
@@ -1010,10 +1010,10 @@ class _AdminPageState extends State<AdminPage> {
                   DropdownButtonFormField<int>(
                     value: catalogGridColumns,
                     dropdownColor: adminPanel,
-                    style: TextStyle(color: AppTheme.text),
+                    style: TextStyle(color: adminText),
                     decoration: InputDecoration(
                       labelText: 'اختر عدد الأعمدة',
-                      labelStyle: TextStyle(color: AppTheme.secondaryText),
+                      labelStyle: TextStyle(color: adminSecondaryText),
                       enabledBorder: OutlineInputBorder(
                         borderSide: BorderSide(color: Colors.white24),
                       ),
@@ -1045,7 +1045,7 @@ class _AdminPageState extends State<AdminPage> {
           padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Text(
             'هذا إعداد عام يُحفظ في قاعدة البيانات ويُطبّق على كل مستخدمي ShamFlix.',
-            style: TextStyle(color: AppTheme.secondaryText, fontSize: 12),
+            style: TextStyle(color: adminSecondaryText, fontSize: 12),
           ),
         )],
         ),
@@ -1070,7 +1070,7 @@ class _AdminPageState extends State<AdminPage> {
                           : (value) => setState(() => playerWelcomeEnabled = value),
                       title: Text(
                         'إظهار رسالة الترحيب',
-                        style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold),
+                        style: TextStyle(color: adminText, fontWeight: FontWeight.bold),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -1079,10 +1079,10 @@ class _AdminPageState extends State<AdminPage> {
                       minLines: 3,
                       maxLines: 6,
                       textDirection: TextDirection.rtl,
-                      style: TextStyle(color: AppTheme.text),
+                      style: TextStyle(color: adminText),
                       decoration: InputDecoration(
                         labelText: 'نص رسالة الترحيب',
-                        labelStyle: TextStyle(color: AppTheme.secondaryText),
+                        labelStyle: TextStyle(color: adminSecondaryText),
                         enabledBorder: OutlineInputBorder(
                           borderSide: BorderSide(color: Colors.white24),
                         ),
@@ -1096,7 +1096,7 @@ class _AdminPageState extends State<AdminPage> {
                       onPressed: playerWelcomeSaving ? null : savePlayerWelcomeSetting,
                       style: FilledButton.styleFrom(
                         backgroundColor: adminGold,
-                        foregroundColor: AppTheme.text,
+                        foregroundColor: adminText,
                       ),
                       icon: playerWelcomeSaving
                           ? const SizedBox(
@@ -1110,7 +1110,7 @@ class _AdminPageState extends State<AdminPage> {
                     const SizedBox(height: 6),
                     Text(
                       'اختيار المستخدم عدم إظهار الرسالة مرة أخرى يبقى محفوظاً على جهازه حتى لو عدّلت النص من الإدارة.',
-                      style: TextStyle(color: AppTheme.secondaryText, fontSize: 12),
+                      style: TextStyle(color: adminSecondaryText, fontSize: 12),
                     ),
                   ],
                 ),
@@ -1136,8 +1136,8 @@ class _AdminPageState extends State<AdminPage> {
                   controller: inviteLinkController,
                   keyboardType: TextInputType.url,
                   textDirection: TextDirection.ltr,
-                  style: TextStyle(color: AppTheme.text),
-                  decoration: InputDecoration(hintText: 'https://...', hintStyle: TextStyle(color: AppTheme.secondaryText)),
+                  style: TextStyle(color: adminText),
+                  decoration: InputDecoration(hintText: 'https://...', hintStyle: TextStyle(color: adminSecondaryText)),
                 ),
                 const SizedBox(height: 18),
                 Text('التحديث الداخلي للتطبيق', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold, fontSize: 16)),
@@ -1148,10 +1148,10 @@ class _AdminPageState extends State<AdminPage> {
                 adminField(updateNotesController, 'ملاحظات التحديث', maxLines: 3, required: false),
                 const SizedBox(height: 8),
                 Text('قبل رفع APK جديد، ارفع رقم versionCode في pubspec.yaml (مثلاً 1.0.1+2) ليكون أكبر من الإصدار المثبت. بعد حفظ الرابط والإصدار والبناء يستطيع الزائر تنزيل APK وتثبيته من داخل التطبيق.',
-                    style: TextStyle(color: AppTheme.secondaryText, fontSize: 12, height: 1.5)),
+                    style: TextStyle(color: adminSecondaryText, fontSize: 12, height: 1.5)),
                 FilledButton.icon(
                   onPressed: appSettingsSaving ? null : saveAppLinksAndUpdateSettings,
-                  style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+                  style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
                   icon: appSettingsSaving
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
                       : const Icon(Icons.save),
@@ -1226,9 +1226,9 @@ class _AdminPageState extends State<AdminPage> {
         onRefresh: loadPresence,
         child: ListView(children: [
           SizedBox(height: 120),
-          Center(child: Icon(Icons.wifi_off, color: AppTheme.secondaryText, size: 48)),
+          Center(child: Icon(Icons.wifi_off, color: adminSecondaryText, size: 48)),
           SizedBox(height: 12),
-          Center(child: Text('لا يوجد زوار أو مستخدمون متصلون حالياً', style: TextStyle(color: AppTheme.secondaryText))),
+          Center(child: Text('لا يوجد زوار أو مستخدمون متصلون حالياً', style: TextStyle(color: adminSecondaryText))),
         ]),
       );
     }
@@ -1242,7 +1242,7 @@ class _AdminPageState extends State<AdminPage> {
             color: adminPanel,
             child: ListTile(
               leading: Icon(Icons.people_alt_outlined, color: adminGold, size: 32),
-              title: Text('المتصلون خلال آخر دقيقتين', style: TextStyle(color: AppTheme.text)),
+              title: Text('المتصلون خلال آخر دقيقتين', style: TextStyle(color: adminText)),
               trailing: Text('${activeSessions.length}', style: TextStyle(color: adminGold, fontSize: 24, fontWeight: FontWeight.bold)),
             ),
           ),
@@ -1261,10 +1261,10 @@ class _AdminPageState extends State<AdminPage> {
                 ),
                 title: Text(
                   isGuest ? 'زائر بدون حساب' : (session['display_name']?.toString().isNotEmpty == true ? session['display_name'].toString() : 'مستخدم مسجل'),
-                  style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: adminText, fontWeight: FontWeight.bold),
                 ),
                 subtitle: Text(isGuest ? 'دخل التطبيق دون تسجيل حساب' : 'حساب مسجل',
-                    style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
+                    style: TextStyle(color: adminSecondaryText, fontSize: 12)),
                 trailing: Text(time, style: TextStyle(color: adminGold, fontWeight: FontWeight.bold)),
               ),
             );
@@ -2079,7 +2079,7 @@ class _AdminPageState extends State<AdminPage> {
                                     const SizedBox(height: 5),
                                     Text('تم جلب بيانات المسلسل بنجاح', style: const TextStyle(color: Colors.green, fontSize: 12)),
                                     if ((tmdbPreview!['director']?.toString() ?? '').isNotEmpty)
-                                      Text('المخرج: ${tmdbPreview!['director']}', style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
+                                      Text('المخرج: ${tmdbPreview!['director']}', style: TextStyle(color: adminSecondaryText, fontSize: 12)),
                                   ],
                                 ),
                               ),
@@ -2100,7 +2100,7 @@ class _AdminPageState extends State<AdminPage> {
                       SwitchListTile(
                         value: isLive,
                         activeColor: adminGold,
-                        title: Text('قناة بث مباشر', style: TextStyle(color: AppTheme.text)),
+                        title: Text('قناة بث مباشر', style: TextStyle(color: adminText)),
                         onChanged: (value) => setDialogState(() => isLive = value),
                       ),
                     ],
@@ -2109,11 +2109,11 @@ class _AdminPageState extends State<AdminPage> {
                       title: Text('الباقات التي يظهر فيها هذا المحتوى',
                           style: TextStyle(color: adminGold, fontWeight: FontWeight.bold)),
                       subtitle: Text('تم اختيار ${selectedPackageIds.length} باقة',
-                          style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
+                          style: TextStyle(color: adminSecondaryText, fontSize: 12)),
                       children: packageOptions.isEmpty
                           ? [Padding(padding: EdgeInsets.all(12),
                               child: Text('لا توجد باقات لهذا القسم. أنشئ باقة أولاً من صفحة إدارة الباقات.',
-                                  style: TextStyle(color: AppTheme.secondaryText)))]
+                                  style: TextStyle(color: adminSecondaryText)))]
                           : packageOptions.map((package) {
                               final packageId = package['id'].toString();
                               return CheckboxListTile(
@@ -2122,7 +2122,7 @@ class _AdminPageState extends State<AdminPage> {
                                 activeColor: adminGold,
                                 checkColor: Colors.black,
                                 title: Text(package['name']?.toString() ?? 'باقة',
-                                    style: TextStyle(color: AppTheme.text)),
+                                    style: TextStyle(color: adminText)),
                                 onChanged: (checked) => setDialogState(() {
                                   if (checked == true) {
                                     if (!selectedPackageIds.contains(packageId)) selectedPackageIds.add(packageId);
@@ -2140,10 +2140,10 @@ class _AdminPageState extends State<AdminPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: Text('إلغاء', style: TextStyle(color: AppTheme.secondaryText)),
+                child: Text('إلغاء', style: TextStyle(color: adminSecondaryText)),
               ),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
                 onPressed: () {
                   if (titleController.text.trim().isEmpty) {
                     showMessage(isSeries ? 'أدخل اسم المسلسل' : 'أدخل اسم القناة', isError: true);
@@ -2232,9 +2232,9 @@ class _AdminPageState extends State<AdminPage> {
       builder: (dialogContext) => AlertDialog(
         backgroundColor: adminPanel,
         title: Text('حذف ${isSeries ? 'المسلسل' : 'القناة'}', style: TextStyle(color: adminGold)),
-        content: Text('هل تريد حذف "$label" نهائياً؟', style: TextStyle(color: AppTheme.text)),
+        content: Text('هل تريد حذف "$label" نهائياً؟', style: TextStyle(color: adminText)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text('إلغاء', style: TextStyle(color: AppTheme.secondaryText))),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text('إلغاء', style: TextStyle(color: adminSecondaryText))),
           TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف', style: TextStyle(color: Colors.red))),
         ],
       ),
@@ -2258,11 +2258,11 @@ class _AdminPageState extends State<AdminPage> {
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,dlg)=>Directionality(textDirection:TextDirection.rtl,child:AlertDialog(
       backgroundColor:adminPanel,title:Text('دمج مسلسلين',style:TextStyle(color:adminGold)),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
-        Text('اختر المسلسل الأساسي الذي سيبقى باسمه وبوستره:',style:TextStyle(color:AppTheme.text)),
+        Text('اختر المسلسل الأساسي الذي سيبقى باسمه وبوستره:',style:TextStyle(color:adminText)),
         DropdownButton<String>(isExpanded:true,value:primary,items:[DropdownMenuItem(value:ids[0],child:Text(a['title']?.toString()??'الأول')),DropdownMenuItem(value:ids[1],child:Text(b['title']?.toString()??'الثاني'))],onChanged:(v){if(v!=null)dlg(()=>primary=v);}),
         DropdownButton<int>(isExpanded:true,value:aStart,items:List.generate(30,(i)=>i+1).map((v)=>DropdownMenuItem(value:v,child:Text('المسلسل الأول يبدأ من الموسم $v'))).toList(),onChanged:(v){if(v!=null)dlg(()=>aStart=v);}),
         DropdownButton<int>(isExpanded:true,value:bStart,items:List.generate(30,(i)=>i+1).map((v)=>DropdownMenuItem(value:v,child:Text('المسلسل الثاني يبدأ من الموسم $v'))).toList(),onChanged:(v){if(v!=null)dlg(()=>bStart=v);}),
-        Text('سيتم نقل المواسم والحلقات وسيرفراتها مع الاحتفاظ ببيانات المسلسل الأساسي.',style:TextStyle(color:AppTheme.secondaryText,fontSize:12)),
+        Text('سيتم نقل المواسم والحلقات وسيرفراتها مع الاحتفاظ ببيانات المسلسل الأساسي.',style:TextStyle(color:adminSecondaryText,fontSize:12)),
       ]),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('تأكيد الدمج'))],
     ))));
@@ -2311,7 +2311,7 @@ class _AdminPageState extends State<AdminPage> {
   Widget _sidebarSettingsCard()=>Card(color:adminPanel,child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text('إعدادات زر القائمة العلوية وقائمة الباقات',style:TextStyle(color:adminGold,fontWeight:FontWeight.bold)),
     const SizedBox(height: 6),
-    Text('تُطبّق هذه القيم على زر فتح القائمة المنسدلة وقائمة الباقات في الأفلام والمسلسلات والبث المباشر. التغيير يظهر مباشرة.',style:TextStyle(color:AppTheme.secondaryText,fontSize:11,height:1.5)),
+    Text('تُطبّق هذه القيم على زر فتح القائمة المنسدلة وقائمة الباقات في الأفلام والمسلسلات والبث المباشر. التغيير يظهر مباشرة.',style:TextStyle(color:adminSecondaryText,fontSize:11,height:1.5)),
     for(final item in <List<dynamic>>[
       ['عرض القائمة','shamflix_catalog_sidebar_width',sidebarWidth,90.0,160.0],
       ['حجم الزر العائم','shamflix_catalog_sidebar_button',sidebarButtonSize,34.0,56.0],
@@ -2320,7 +2320,7 @@ class _AdminPageState extends State<AdminPage> {
       ['حجم الأيقونات','shamflix_catalog_package_icon',packageIconSize,12.0,22.0],
       ['ارتفاع الباقة','shamflix_catalog_package_height',packageItemHeight,30.0,60.0],
     ]) Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('${item[0]}: ${(item[2] as double).toStringAsFixed(0)}',style:TextStyle(color:AppTheme.text)),
+      Text('${item[0]}: ${(item[2] as double).toStringAsFixed(0)}',style:TextStyle(color:adminText)),
       Slider(value:item[2] as double,min:item[3] as double,max:item[4] as double,activeColor:adminGold,onChanged:(v)async{
         final key = item[1] as String;
         setState(() {
@@ -2382,7 +2382,7 @@ class _AdminPageState extends State<AdminPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold)),
+                  Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: adminText, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 6),
                   Text(published ? 'منشور' : 'مسودة', style: TextStyle(color: published ? Colors.green : Colors.orange, fontWeight: FontWeight.bold)),
                   if (!isSeries && item['is_live'] == true)
@@ -2467,7 +2467,7 @@ class _AdminPageState extends State<AdminPage> {
                   onRefresh: () => loadCatalog(section),
                   child: ListView(children: [
                     const SizedBox(height: 120),
-                    Center(child: Text(searchQuery.isNotEmpty ? 'لا توجد نتائج مطابقة' : (isSeries ? 'لا توجد مسلسلات حالياً\nاضغط إضافة مسلسل للبدء' : 'لا توجد قنوات حالياً\nاضغط إضافة قناة للبدء'), textAlign: TextAlign.center, style: TextStyle(color: AppTheme.secondaryText, height: 1.8))),
+                    Center(child: Text(searchQuery.isNotEmpty ? 'لا توجد نتائج مطابقة' : (isSeries ? 'لا توجد مسلسلات حالياً\nاضغط إضافة مسلسل للبدء' : 'لا توجد قنوات حالياً\nاضغط إضافة قناة للبدء'), textAlign: TextAlign.center, style: TextStyle(color: adminSecondaryText, height: 1.8))),
                   ]),
                 )
               : RefreshIndicator(
@@ -2711,7 +2711,7 @@ class _AdminPageState extends State<AdminPage> {
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     title: Text('إعدادات الحماية المتقدمة', style: TextStyle(color: adminGold)),
-                    subtitle: Text('User-Agent وReferer وOrigin وCookie وDRM', style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                    subtitle: Text('User-Agent وReferer وOrigin وCookie وDRM', style: TextStyle(color: adminSecondaryText, fontSize: 11)),
                     children: [
                       adminField(draft['user_agent'] as TextEditingController, 'User-Agent'),
                       adminField(draft['referer'] as TextEditingController, 'Referer'),
@@ -2723,7 +2723,7 @@ class _AdminPageState extends State<AdminPage> {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
                           'ملاحظة: حقول DRM تُحفظ حالياً، وفك التشفير يحتاج دعم DRM متوافقاً داخل المشغّل.',
-                          style: TextStyle(color: AppTheme.secondaryText, fontSize: 11),
+                          style: TextStyle(color: adminSecondaryText, fontSize: 11),
                         ),
                       ),
                     ],
@@ -2837,7 +2837,7 @@ class _AdminPageState extends State<AdminPage> {
                   SwitchListTile(
                     value: active,
                     activeColor: adminGold,
-                    title: Text('السيرفر فعال', style: TextStyle(color: AppTheme.text)),
+                    title: Text('السيرفر فعال', style: TextStyle(color: adminText)),
                     onChanged: (v) => setDialogState(() => active = v),
                   ),
                 ],
@@ -2846,10 +2846,10 @@ class _AdminPageState extends State<AdminPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: Text('إلغاء', style: TextStyle(color: AppTheme.secondaryText)),
+                child: Text('إلغاء', style: TextStyle(color: adminSecondaryText)),
               ),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
                 onPressed: () {
                   if (name.text.trim().isEmpty || url.text.trim().isEmpty) {
                     showMessage('أدخل اسم السيرفر ورابط التشغيل', isError: true);
@@ -2935,23 +2935,23 @@ class _AdminPageState extends State<AdminPage> {
                             padding: EdgeInsets.only(bottom: 10),
                             child: Text(
                               'يوجد رابط قديم محفوظ مع المحتوى وسيبقى كما هو.',
-                              style: TextStyle(color: AppTheme.secondaryText, fontSize: 12),
+                              style: TextStyle(color: adminSecondaryText, fontSize: 12),
                             ),
                           ),
                         if (servers.isEmpty)
                           Padding(
                             padding: EdgeInsets.all(15),
-                            child: Text('لا توجد سيرفرات إضافية بعد', style: TextStyle(color: AppTheme.secondaryText)),
+                            child: Text('لا توجد سيرفرات إضافية بعد', style: TextStyle(color: adminSecondaryText)),
                           ),
                         ...servers.map((server) => Card(
                               color: adminBg,
                               child: ListTile(
-                                title: Text(server['server_name']?.toString() ?? 'سيرفر', style: TextStyle(color: AppTheme.text)),
+                                title: Text(server['server_name']?.toString() ?? 'سيرفر', style: TextStyle(color: adminText)),
                                 subtitle: Text(
                                   server['stream_url']?.toString() ?? '',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: AppTheme.secondaryText, fontSize: 11),
+                                  style: TextStyle(color: adminSecondaryText, fontSize: 11),
                                 ),
                                 leading: Icon(
                                   server['is_active'] == true ? Icons.check_circle : Icons.pause_circle,
@@ -2977,7 +2977,7 @@ class _AdminPageState extends State<AdminPage> {
                                           builder: (ctx) => AlertDialog(
                                             backgroundColor: adminPanel,
                                             title: Text('حذف السيرفر', style: TextStyle(color: adminGold)),
-                                            content: Text('هل تريد حذف هذا السيرفر؟', style: TextStyle(color: AppTheme.text)),
+                                            content: Text('هل تريد حذف هذا السيرفر؟', style: TextStyle(color: adminText)),
                                             actions: [
                                               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
                                               TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف', style: TextStyle(color: Colors.red))),
@@ -3004,10 +3004,10 @@ class _AdminPageState extends State<AdminPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: Text('إغلاق', style: TextStyle(color: AppTheme.secondaryText)),
+                child: Text('إغلاق', style: TextStyle(color: adminSecondaryText)),
               ),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
                 onPressed: () async {
                   await _editPlaybackServer(type: type, contentId: contentId);
                   setDialogState(() {});
@@ -3053,13 +3053,13 @@ class _AdminPageState extends State<AdminPage> {
                         if (seasons.isEmpty)
                           Padding(
                             padding: EdgeInsets.all(15),
-                            child: Text('لم تتم إضافة مواسم بعد', style: TextStyle(color: AppTheme.secondaryText)),
+                            child: Text('لم تتم إضافة مواسم بعد', style: TextStyle(color: adminSecondaryText)),
                           ),
                         ...seasons.map((season) => Card(
                               color: adminBg,
                               child: ListTile(
-                                title: Text(season['name']?.toString() ?? ('الموسم ' + season['season_number'].toString()), style: TextStyle(color: AppTheme.text)),
-                                subtitle: Text('رقم الموسم: ' + season['season_number'].toString(), style: TextStyle(color: AppTheme.secondaryText)),
+                                title: Text(season['name']?.toString() ?? ('الموسم ' + season['season_number'].toString()), style: TextStyle(color: adminText)),
+                                subtitle: Text('رقم الموسم: ' + season['season_number'].toString(), style: TextStyle(color: adminSecondaryText)),
                                 onTap: () => _openSeasonEpisodes(season),
                                 trailing: Wrap(
                                   children: [
@@ -3081,7 +3081,7 @@ class _AdminPageState extends State<AdminPage> {
                                           builder: (ctx) => AlertDialog(
                                             backgroundColor: adminPanel,
                                             title: Text('حذف الموسم', style: TextStyle(color: adminGold)),
-                                            content: Text('سيتم حذف حلقات الموسم أيضاً. هل تريد المتابعة؟', style: TextStyle(color: AppTheme.text)),
+                                            content: Text('سيتم حذف حلقات الموسم أيضاً. هل تريد المتابعة؟', style: TextStyle(color: adminText)),
                                             actions: [
                                               TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
                                               TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف', style: TextStyle(color: Colors.red))),
@@ -3110,9 +3110,9 @@ class _AdminPageState extends State<AdminPage> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text('إغلاق', style: TextStyle(color: AppTheme.secondaryText))),
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text('إغلاق', style: TextStyle(color: adminSecondaryText))),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
                 onPressed: () => _editSeason(seriesId, onSaved: () => setDialogState(() {})),
                 icon: const Icon(Icons.add),
                 label: const Text('إضافة موسم'),
@@ -3203,12 +3203,12 @@ class _AdminPageState extends State<AdminPage> {
                         if (episodes.isEmpty)
                           Padding(
                             padding: EdgeInsets.all(15),
-                            child: Text('لا توجد حلقات في هذا الموسم', style: TextStyle(color: AppTheme.secondaryText)),
+                            child: Text('لا توجد حلقات في هذا الموسم', style: TextStyle(color: adminSecondaryText)),
                           ),
                         ...episodes.map((episode) => Card(
                               color: adminBg,
                               child: ListTile(
-                                title: Text(episode['episode_number'].toString() + '. ' + (episode['title']?.toString() ?? 'حلقة'), style: TextStyle(color: AppTheme.text)),
+                                title: Text(episode['episode_number'].toString() + '. ' + (episode['title']?.toString() ?? 'حلقة'), style: TextStyle(color: adminText)),
                                 subtitle: Text(episode['is_published'] == true ? 'منشورة' : 'مسودة', style: TextStyle(color: episode['is_published'] == true ? Colors.green : Colors.orange)),
                                 trailing: Wrap(
                                   children: [
@@ -3244,9 +3244,9 @@ class _AdminPageState extends State<AdminPage> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text('إغلاق', style: TextStyle(color: AppTheme.secondaryText))),
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text('إغلاق', style: TextStyle(color: adminSecondaryText))),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
                 onPressed: () => _editEpisode(seasonId, onSaved: () => setDialogState(() {})),
                 icon: const Icon(Icons.add),
                 label: const Text('إضافة حلقة'),
@@ -3301,7 +3301,7 @@ class _AdminPageState extends State<AdminPage> {
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+                style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
                 onPressed: () {
                   final n = int.tryParse(number.text.trim());
                   if (n == null || n < 1 || title.text.trim().isEmpty) {
@@ -3490,7 +3490,7 @@ class _AdminPageState extends State<AdminPage> {
             ban
                 ? 'هل تريد حظر الحساب التالي؟\n$email'
                 : 'هل تريد فك الحظر عن الحساب التالي؟\n$email',
-            style: TextStyle(color: AppTheme.text),
+            style: TextStyle(color: adminText),
           ),
           actions: [
             TextButton(
@@ -3498,7 +3498,7 @@ class _AdminPageState extends State<AdminPage> {
                   Navigator.pop(dialogContext, false),
               child: Text(
                 'إلغاء',
-                style: TextStyle(color: AppTheme.secondaryText),
+                style: TextStyle(color: adminSecondaryText),
               ),
             ),
             FilledButton(
@@ -3570,7 +3570,7 @@ class _AdminPageState extends State<AdminPage> {
             makeAdmin
                 ? 'هل تريد منح هذا الحساب صلاحية المدير؟\n$email'
                 : 'هل تريد إزالة صلاحية المدير من هذا الحساب؟\n$email',
-            style: TextStyle(color: AppTheme.text),
+            style: TextStyle(color: adminText),
           ),
           actions: [
             TextButton(
@@ -3578,13 +3578,13 @@ class _AdminPageState extends State<AdminPage> {
                   Navigator.pop(dialogContext, false),
               child: Text(
                 'إلغاء',
-                style: TextStyle(color: AppTheme.secondaryText),
+                style: TextStyle(color: adminSecondaryText),
               ),
             ),
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: adminGold,
-                foregroundColor: AppTheme.text,
+                foregroundColor: adminText,
               ),
               onPressed: () =>
                   Navigator.pop(dialogContext, true),
@@ -3641,14 +3641,14 @@ class _AdminPageState extends State<AdminPage> {
         ),
         content: Text(
           'هل أنت متأكد من حذف الحساب نهائياً؟\\n$email\\n\\nلا يمكن التراجع عن هذا الإجراء.',
-          style: TextStyle(color: AppTheme.text),
+          style: TextStyle(color: adminText),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: Text(
               'إلغاء',
-              style: TextStyle(color: AppTheme.secondaryText),
+              style: TextStyle(color: adminSecondaryText),
             ),
           ),
           FilledButton(
@@ -3792,7 +3792,7 @@ class _AdminPageState extends State<AdminPage> {
                   child: Text(
                     email,
                     style: TextStyle(
-                      color: AppTheme.text,
+                      color: adminText,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -3821,7 +3821,7 @@ class _AdminPageState extends State<AdminPage> {
               Text(
                 'تاريخ التسجيل: ${createdAt.split('T').first}',
                 style: TextStyle(
-                  color: AppTheme.secondaryText,
+                  color: adminSecondaryText,
                   fontSize: 12,
                 ),
               ),
@@ -3946,7 +3946,7 @@ class _AdminPageState extends State<AdminPage> {
       child: TextField(
         controller: searchController,
         textDirection: TextDirection.rtl,
-        style: TextStyle(color: AppTheme.text),
+        style: TextStyle(color: adminText),
         onChanged: (value) {
           setState(() {
             searchQuery = value;
@@ -3955,7 +3955,7 @@ class _AdminPageState extends State<AdminPage> {
         decoration: InputDecoration(
           hintText: hint,
           hintStyle: TextStyle(
-            color: AppTheme.secondaryText,
+            color: adminSecondaryText,
           ),
           prefixIcon: Icon(
             Icons.search,
@@ -3971,7 +3971,7 @@ class _AdminPageState extends State<AdminPage> {
                   },
                   icon: Icon(
                     Icons.close,
-                    color: AppTheme.secondaryText,
+                    color: adminSecondaryText,
                   ),
                 )
               : null,
@@ -4096,7 +4096,7 @@ class _AdminPageState extends State<AdminPage> {
                     Text(
                       title,
                       style: TextStyle(
-                        color: AppTheme.text,
+                        color: adminText,
                         fontWeight: FontWeight.bold,
                         fontSize: 16,
                       ),
@@ -4105,7 +4105,7 @@ class _AdminPageState extends State<AdminPage> {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: AppTheme.secondaryText,
+                        color: adminSecondaryText,
                         fontSize: 12,
                       ),
                     ),
@@ -4124,7 +4124,7 @@ class _AdminPageState extends State<AdminPage> {
                   ),
                   Icon(
                     Icons.chevron_left,
-                    color: AppTheme.secondaryText,
+                    color: adminSecondaryText,
                   ),
                 ],
               ),
@@ -4161,7 +4161,7 @@ class _AdminPageState extends State<AdminPage> {
                 usersError!,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: AppTheme.secondaryText,
+                  color: adminSecondaryText,
                 ),
               ),
               const SizedBox(height: 15),
@@ -4202,7 +4202,7 @@ class _AdminPageState extends State<AdminPage> {
                                       ? 'لا يوجد مدراء حالياً'
                                       : 'لا يوجد مستخدمون لعرضهم',
                           style: TextStyle(
-                            color: AppTheme.secondaryText,
+                            color: adminSecondaryText,
                           ),
                         ),
                       ),
@@ -4600,15 +4600,15 @@ class _AdminPageState extends State<AdminPage> {
                                     children: [
                                       const Text('تم جلب البيانات بنجاح', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
                                       const SizedBox(height: 5),
-                                      Text(tmdbPreview!['title']?.toString() ?? '', style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold)),
+                                      Text(tmdbPreview!['title']?.toString() ?? '', style: TextStyle(color: adminText, fontWeight: FontWeight.bold)),
                                       if ((tmdbPreview!['title_en']?.toString() ?? '').isNotEmpty)
-                                        Text(tmdbPreview!['title_en'].toString(), style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
+                                        Text(tmdbPreview!['title_en'].toString(), style: TextStyle(color: adminSecondaryText, fontSize: 12)),
                                       const SizedBox(height: 5),
-                                      Text('السنة: ${tmdbPreview!['release_year'] ?? '-'}  •  التقييم: ${tmdbPreview!['rating'] ?? '-'}', style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
+                                      Text('السنة: ${tmdbPreview!['release_year'] ?? '-'}  •  التقييم: ${tmdbPreview!['rating'] ?? '-'}', style: TextStyle(color: adminSecondaryText, fontSize: 12)),
                                       if ((tmdbPreview!['director']?.toString() ?? '').isNotEmpty)
-                                        Text('المخرج: ${tmdbPreview!['director']}', style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
+                                        Text('المخرج: ${tmdbPreview!['director']}', style: TextStyle(color: adminSecondaryText, fontSize: 12)),
                                       if ((tmdbPreview!['cast'] as List? ?? []).isNotEmpty)
-                                        Text('الممثلون: ${(tmdbPreview!['cast'] as List).take(4).map((person) => person['name']).join('، ')}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
+                                        Text('الممثلون: ${(tmdbPreview!['cast'] as List).take(4).map((person) => person['name']).join('، ')}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: adminSecondaryText, fontSize: 12)),
                                     ],
                                   ),
                                 ),
@@ -4652,11 +4652,11 @@ class _AdminPageState extends State<AdminPage> {
                           title: Text('الباقات التي يظهر فيها الفيلم',
                               style: TextStyle(color: adminGold, fontWeight: FontWeight.bold)),
                           subtitle: Text('تم اختيار ${selectedPackageIds.length} باقة',
-                              style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
+                              style: TextStyle(color: adminSecondaryText, fontSize: 12)),
                           children: packageOptions.isEmpty
                               ? [Padding(padding: EdgeInsets.all(12),
                                   child: Text('لا توجد باقات للأفلام. أنشئ باقة أولاً من إدارة الباقات.',
-                                      style: TextStyle(color: AppTheme.secondaryText)))]
+                                      style: TextStyle(color: adminSecondaryText)))]
                               : packageOptions.map((package) {
                                   final packageId = package['id'].toString();
                                   return CheckboxListTile(
@@ -4665,7 +4665,7 @@ class _AdminPageState extends State<AdminPage> {
                                     activeColor: adminGold,
                                     checkColor: Colors.black,
                                     title: Text(package['name']?.toString() ?? 'باقة',
-                                        style: TextStyle(color: AppTheme.text)),
+                                        style: TextStyle(color: adminText)),
                                     onChanged: (checked) => setDialogState(() {
                                       if (checked == true) {
                                         if (!selectedPackageIds.contains(packageId)) selectedPackageIds.add(packageId);
@@ -4688,14 +4688,14 @@ class _AdminPageState extends State<AdminPage> {
                     child: Text(
                       'إلغاء',
                       style: TextStyle(
-                        color: AppTheme.secondaryText,
+                        color: adminSecondaryText,
                       ),
                     ),
                   ),
                   FilledButton(
                     style: FilledButton.styleFrom(
                       backgroundColor: adminGold,
-                      foregroundColor: AppTheme.text,
+                      foregroundColor: adminText,
                     ),
                     onPressed: () {
                       final title =
@@ -4803,12 +4803,12 @@ class _AdminPageState extends State<AdminPage> {
         keyboardType: keyboard,
         textDirection: TextDirection.rtl,
         style: TextStyle(
-          color: AppTheme.text,
+          color: adminText,
         ),
         decoration: InputDecoration(
           labelText: required ? '$label *' : label,
           labelStyle: TextStyle(
-            color: AppTheme.secondaryText,
+            color: adminSecondaryText,
           ),
           filled: true,
           fillColor: adminBg,
@@ -4847,7 +4847,7 @@ class _AdminPageState extends State<AdminPage> {
           content: Text(
             'هل تريد حذف فيلم "${movie['title']}" نهائياً؟',
             style: TextStyle(
-              color: AppTheme.text,
+              color: adminText,
             ),
           ),
           actions: [
@@ -4857,7 +4857,7 @@ class _AdminPageState extends State<AdminPage> {
               child: Text(
                 'إلغاء',
                 style: TextStyle(
-                  color: AppTheme.secondaryText,
+                  color: adminSecondaryText,
                 ),
               ),
             ),
@@ -4895,11 +4895,11 @@ class _AdminPageState extends State<AdminPage> {
           builder: (dialogContext) => AlertDialog(
             backgroundColor: adminPanel,
             title: Text(title, style: TextStyle(color: adminGold)),
-            content: Text(message, style: TextStyle(color: AppTheme.text)),
+            content: Text(message, style: TextStyle(color: adminText)),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, false),
-                child: Text('إلغاء', style: TextStyle(color: AppTheme.secondaryText)),
+                child: Text('إلغاء', style: TextStyle(color: adminSecondaryText)),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, true),
@@ -5189,7 +5189,7 @@ class _AdminPageState extends State<AdminPage> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: AppTheme.text,
+                      color: adminText,
                       fontWeight: FontWeight.bold,
                       fontSize: 15,
                     ),
@@ -5199,7 +5199,7 @@ class _AdminPageState extends State<AdminPage> {
                     movie['release_year']?.toString() ??
                         'سنة غير محددة',
                     style: TextStyle(
-                      color: AppTheme.secondaryText,
+                      color: adminSecondaryText,
                     ),
                   ),
                   const SizedBox(height: 7),
@@ -5320,8 +5320,8 @@ class _AdminPageState extends State<AdminPage> {
               margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: ListTile(
                 leading: Icon(Icons.playlist_add_check_circle_outlined, color: adminGold, size: 30),
-                title: Text('مصادر قنوات IPTV', style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold)),
-                subtitle: Text('إضافة وإدارة روابط قوائم M3U وM3U8 ودمج قنواتها تلقائياً', style: TextStyle(color: AppTheme.secondaryText, fontSize: 12)),
+                title: Text('مصادر قنوات IPTV', style: TextStyle(color: adminText, fontWeight: FontWeight.bold)),
+                subtitle: Text('إضافة وإدارة روابط قوائم M3U وM3U8 ودمج قنواتها تلقائياً', style: TextStyle(color: adminSecondaryText, fontSize: 12)),
                 trailing: Icon(Icons.chevron_left, color: adminGold),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TvSourcesSettingsPage())),
               ),
@@ -5434,17 +5434,17 @@ class _AdminPageState extends State<AdminPage> {
           title: Text(
             title,
             style: TextStyle(
-              color: AppTheme.text,
+              color: adminText,
               fontWeight: FontWeight.bold,
               fontSize: 17,
             ),
           ),
           subtitle: Text(
             subtitle,
-            style: TextStyle(color: AppTheme.secondaryText, fontSize: 12),
+            style: TextStyle(color: adminSecondaryText, fontSize: 12),
           ),
           iconColor: adminGold,
-          collapsedIconColor: AppTheme.secondaryText,
+          collapsedIconColor: adminSecondaryText,
           children: children,
         ),
       ),
@@ -5492,7 +5492,7 @@ class _AdminPageState extends State<AdminPage> {
                     Text(
                       title,
                       style: TextStyle(
-                        color: AppTheme.text,
+                        color: adminText,
                         fontWeight: FontWeight.bold,
                         fontSize: 17,
                       ),
@@ -5501,7 +5501,7 @@ class _AdminPageState extends State<AdminPage> {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: AppTheme.secondaryText,
+                        color: adminSecondaryText,
                         fontSize: 12,
                       ),
                     ),
@@ -5554,7 +5554,7 @@ class _AdminPageState extends State<AdminPage> {
         body: Center(
           child: Text(
             'هذه الصفحة مخصصة للمديرين فقط',
-            style: TextStyle(color: AppTheme.text),
+            style: TextStyle(color: adminText),
           ),
         ),
       );
@@ -5617,7 +5617,7 @@ class _AdminPageState extends State<AdminPage> {
         floatingActionButton: isMovies || isCatalog
             ? FloatingActionButton.extended(
                 backgroundColor: adminGold,
-                foregroundColor: AppTheme.text,
+                foregroundColor: adminText,
                 onPressed: () => isMovies
                     ? openMovieForm()
                     : openCatalogForm(currentSection),
@@ -5662,7 +5662,7 @@ class _AdminPageState extends State<AdminPage> {
                       child: Text(
                         pageTitle,
                         style: TextStyle(
-                          color: AppTheme.text,
+                          color: adminText,
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
                         ),
@@ -5784,7 +5784,7 @@ class _AdminPageState extends State<AdminPage> {
                               : 'لا توجد أفلام حالياً\nاضغط إضافة فيلم للبدء',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: AppTheme.secondaryText,
+                            color: adminSecondaryText,
                             height: 1.8,
                           ),
                         ),
@@ -5834,7 +5834,7 @@ class _AdminPageState extends State<AdminPage> {
               message,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: AppTheme.secondaryText,
+                color: adminSecondaryText,
               ),
             ),
             const SizedBox(height: 15),
