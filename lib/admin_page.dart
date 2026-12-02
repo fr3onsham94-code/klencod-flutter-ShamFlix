@@ -43,6 +43,9 @@ class _AdminPageState extends State<AdminPage> {
   List<Map<String, dynamic>> movies = [];
   List<Map<String, dynamic>> series = [];
   List<Map<String, dynamic>> channels = [];
+  List<Map<String, dynamic>> blockedTitles = [];
+  bool blockedTitlesLoading = false;
+  String? blockedTitlesError;
   final Set<String> selectedMovieIds = {};
   final Set<String> selectedCatalogIds = {};
   bool bulkDeleting = false;
@@ -150,6 +153,141 @@ class _AdminPageState extends State<AdminPage> {
     playerWelcomeMessageController.dispose();
     for (final controller in themeColorControllers.values) { controller.dispose(); }
     super.dispose();
+  }
+
+
+  String _normalizeBlockedTitle(String value) => value.toLowerCase()
+      .replaceAll(RegExp(r'[\\u064B-\\u065F\\u0670]'), '')
+      .replaceAll('أ', 'ا').replaceAll('إ', 'ا').replaceAll('آ', 'ا')
+      .replaceAll('ى', 'ي')
+      .replaceAll(RegExp(r'[^a-z0-9\\u0600-\\u06FF]+'), '');
+
+  Future<void> _loadBlockedTitles() async {
+    if (!AuthService.isLoggedIn || !AuthService.isAdmin) return;
+    if (mounted) setState(() {
+      blockedTitlesLoading = true;
+      blockedTitlesError = null;
+    });
+    try {
+      final rows = await AuthService.client
+          .from('blocked_content_titles')
+          .select('id,title,content_type,content_id,was_published,created_at')
+          .order('created_at', ascending: false);
+      if (mounted) setState(() {
+        blockedTitles = rows.map((row) => Map<String, dynamic>.from(row)).toList();
+      });
+    } catch (e) {
+      if (mounted) setState(() => blockedTitlesError = e.toString());
+    } finally {
+      if (mounted) setState(() => blockedTitlesLoading = false);
+    }
+  }
+
+  Future<void> _blockContentTitle({
+    required String contentType,
+    required String contentId,
+    required String title,
+    required bool wasPublished,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: adminPanel,
+        title: const Text('حظر هذا العنوان؟'),
+        content: Text('سيتم إخفاء "$title" ومنع استيراده مرة أخرى حتى تفك الحظر.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('إلغاء')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حظر'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await AuthService.client.from('blocked_content_titles').upsert({
+        'content_type': contentType,
+        'title': title.trim(),
+        'normalized_title': _normalizeBlockedTitle(title),
+        'content_id': contentId,
+        'was_published': wasPublished,
+      }, onConflict: 'content_type,normalized_title', ignoreDuplicates: true);
+      final table = contentType == 'movie' ? 'movies' : 'series';
+      await AuthService.client.from(table).update({'is_published': false}).eq('id', contentId);
+      if (mounted) {
+        if (contentType == 'movie') {
+          await loadMovies();
+        } else {
+          await loadCatalog('series');
+        }
+        showMessage('تم حظر "$title" وإخفاؤه من التطبيق');
+      }
+    } catch (e) {
+      if (mounted) showMessage('تعذر حظر العنوان: $e', isError: true);
+    }
+  }
+
+  Future<void> _unblockContentTitle(Map<String, dynamic> item) async {
+    try {
+      final type = item['content_type']?.toString() == 'series' ? 'series' : 'movie';
+      final contentId = item['content_id']?.toString();
+      await AuthService.client.from('blocked_content_titles').delete()
+          .eq('id', item['id'].toString());
+      if (contentId != null && contentId.isNotEmpty) {
+        await AuthService.client.from(type == 'movie' ? 'movies' : 'series')
+            .update({'is_published': item['was_published'] == true})
+            .eq('id', contentId);
+      }
+      await _loadBlockedTitles();
+      if (mounted) {
+        if (currentSection == 'movies') await loadMovies();
+        if (currentSection == 'series') await loadCatalog('series');
+        showMessage('تم فك الحظر عن "${item['title']}"');
+      }
+    } catch (e) {
+      if (mounted) showMessage('تعذر فك الحظر: $e', isError: true);
+    }
+  }
+
+  Widget blockedTitlesSection() {
+    if (blockedTitlesLoading) {
+      return Center(child: CircularProgressIndicator(color: adminGold));
+    }
+    if (blockedTitlesError != null) {
+      return errorView(blockedTitlesError!, _loadBlockedTitles);
+    }
+    if (blockedTitles.isEmpty) {
+      return Center(
+        child: Text('قائمة الحظر فارغة', style: TextStyle(color: AppTheme.secondaryText)),
+      );
+    }
+    return RefreshIndicator(
+      color: adminGold,
+      onRefresh: _loadBlockedTitles,
+      child: ListView.builder(
+        padding: const EdgeInsets.only(bottom: 24),
+        itemCount: blockedTitles.length,
+        itemBuilder: (context, index) {
+          final item = blockedTitles[index];
+          final isSeries = item['content_type'] == 'series';
+          return Card(
+            color: adminPanel,
+            margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: ListTile(
+              leading: Icon(isSeries ? Icons.live_tv_outlined : Icons.movie_outlined, color: adminGold),
+              title: Text(item['title']?.toString() ?? '', style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold)),
+              subtitle: Text(isSeries ? 'مسلسل محظور' : 'فيلم محظور', style: TextStyle(color: AppTheme.secondaryText)),
+              trailing: TextButton(
+                onPressed: () => _unblockContentTitle(item),
+                child: const Text('فك الحظر'),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   // =========================
@@ -1073,6 +1211,8 @@ class _AdminPageState extends State<AdminPage> {
       });
     } else if (section == 'settings') {
       loadCategoryBadgeSetting();
+    } else if (section == 'blocked') {
+      _loadBlockedTitles();
     }
   }
 
@@ -1105,7 +1245,8 @@ class _AdminPageState extends State<AdminPage> {
         currentSection == 'channels' ||
         currentSection == 'users' ||
         currentSection == 'presence' ||
-        currentSection == 'settings') {
+        currentSection == 'settings' ||
+        currentSection == 'blocked') {
       setState(() {
         currentSection = 'home';
         searchQuery = '';
@@ -1128,6 +1269,8 @@ class _AdminPageState extends State<AdminPage> {
         return 'المتصلون الآن';
       case 'settings':
         return 'إعدادات التطبيق';
+      case 'blocked':
+        return 'المحتوى المحظور';
       case 'userList':
         switch (userCategory) {
           case 'admins':
@@ -2169,6 +2312,17 @@ class _AdminPageState extends State<AdminPage> {
                         ),
                       IconButton(tooltip: 'تعديل', onPressed: () => openCatalogForm(section, existing: item), icon: Icon(Icons.edit, color: adminGold)),
                       IconButton(tooltip: published ? 'إلغاء النشر' : 'نشر', onPressed: () => toggleCatalogPublish(section, item), icon: Icon(published ? Icons.visibility_off : Icons.visibility, color: Colors.lightBlueAccent)),
+                      if (isSeries)
+                        IconButton(
+                          tooltip: 'حظر العنوان',
+                          onPressed: () => _blockContentTitle(
+                            contentType: 'series',
+                            contentId: item['id'].toString(),
+                            title: item['title']?.toString() ?? '',
+                            wasPublished: published,
+                          ),
+                          icon: const Icon(Icons.block, color: Colors.redAccent),
+                        ),
                       IconButton(tooltip: 'حذف', onPressed: () => confirmDeleteCatalog(section, item), icon: const Icon(Icons.delete_outline, color: Colors.redAccent)),
                     ],
                   ),
@@ -5003,6 +5157,17 @@ class _AdminPageState extends State<AdminPage> {
                         ),
                       ),
                       IconButton(
+                        tooltip: 'حظر العنوان',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _blockContentTitle(
+                          contentType: 'movie',
+                          contentId: movie['id'].toString(),
+                          title: movie['title']?.toString() ?? '',
+                          wasPublished: published,
+                        ),
+                        icon: const Icon(Icons.block, color: Colors.redAccent),
+                      ),
+                      IconButton(
                         tooltip: 'حذف',
                         visualDensity:
                             VisualDensity.compact,
@@ -5119,6 +5284,12 @@ class _AdminPageState extends State<AdminPage> {
           subtitle: 'عرض الزوار والمستخدمين حتى دون حساب',
           icon: Icons.wifi_tethering,
           onTap: () => navigateTo('presence'),
+        ),
+        _homeCard(
+          title: 'المحتوى المحظور',
+          subtitle: 'إدارة أسماء الأفلام والمسلسلات التي يمنع استيرادها',
+          icon: Icons.block,
+          onTap: () => navigateTo('blocked'),
         ),
         _homeCard(
           title: 'المستخدمون',
@@ -5301,6 +5472,7 @@ class _AdminPageState extends State<AdminPage> {
     final isPresence = currentSection == 'presence';
     final isUserList = currentSection == 'userList';
     final isSettings = currentSection == 'settings';
+    final isBlocked = currentSection == 'blocked';
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -5439,7 +5611,9 @@ class _AdminPageState extends State<AdminPage> {
                               ? userListSection()
                               : isSettings
                                   ? settingsSection()
-                                  : const SizedBox.shrink(),
+                                  : isBlocked
+                                      ? blockedTitlesSection()
+                                      : const SizedBox.shrink(),
             ),
           ],
         ),
