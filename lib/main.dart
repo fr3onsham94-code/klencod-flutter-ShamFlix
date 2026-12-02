@@ -857,7 +857,7 @@ class _HomePageState extends State<HomePage> {
                             vertical: 5,
                           ),
                           decoration: BoxDecoration(
-                            color: gold,
+                            color: homeBadge,
                             borderRadius: BorderRadius.circular(7),
                           ),
                           child: Text(
@@ -1323,6 +1323,7 @@ class _HomePageState extends State<HomePage> {
     return Directionality(
       textDirection: appLocaleNotifier.value.languageCode == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
+        backgroundColor: bg,
         body: SafeArea(
           child: IndexedStack(
             index: selectedTab,
@@ -2673,7 +2674,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('لاحقاً')),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: settingsText),
+              style: FilledButton.styleFrom(backgroundColor: settingsButton, foregroundColor: settingsText),
               onPressed: () {
                 installAfterDialog = true;
                 Navigator.pop(dialogContext);
@@ -2742,7 +2743,11 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
       textDirection: appLocaleNotifier.value.languageCode == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
         backgroundColor: bg,
-        appBar: AppBar(backgroundColor: bg, title: Text(appText('إعدادات التطبيق', 'App Settings', 'Uygulama Ayarları'))),
+        appBar: AppBar(
+          backgroundColor: bg,
+          foregroundColor: gold,
+          title: Text(appText('إعدادات التطبيق', 'App Settings', 'Uygulama Ayarları'), style: TextStyle(color: settingsText)),
+        ),
         body: ListView(padding: const EdgeInsets.all(16), children: [
           _tile(Icons.tune, appText('إعدادات ضبط المشغل', 'Player Settings', 'Oynatıcı Ayarları'), 'اختيار المشغل الداخلي أو VLC أو MX Player', () {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const ShamFlixPlayerSettingsPage()));
