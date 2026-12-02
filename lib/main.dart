@@ -601,6 +601,11 @@ class _HomePageState extends State<HomePage> {
   Color get homeButton => AppTheme.sectionColor('home', 'button');
   Color get homeBorder => AppTheme.sectionColor('home', 'border');
   Color get homeBadge => AppTheme.sectionColor('home', 'badge');
+  Color get bottomNavBackground => AppTheme.sectionColor('bottomNavigation', 'background');
+  Color get bottomNavPrimary => AppTheme.sectionColor('bottomNavigation', 'primary');
+  Color get bottomNavPanel => AppTheme.sectionColor('bottomNavigation', 'panel');
+  Color get bottomNavText => AppTheme.sectionColor('bottomNavigation', 'text');
+  Color get bottomNavSecondaryText => AppTheme.sectionColor('bottomNavigation', 'secondaryText');
 
   // إعداد إظهار أو إخفاء شارة التصنيف
   bool showCategoryBadge = true;
@@ -1331,13 +1336,13 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         bottomNavigationBar: NavigationBar(
-          backgroundColor: panel,
-          indicatorColor: gold.withOpacity(0.20),
+          backgroundColor: bottomNavBackground,
+          indicatorColor: bottomNavPrimary.withOpacity(0.20),
           height: 62,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>((states) {
             return TextStyle(
-              color: states.contains(WidgetState.selected) ? homeText : homeSecondaryText,
+              color: states.contains(WidgetState.selected) ? bottomNavText : bottomNavSecondaryText,
               fontSize: states.contains(WidgetState.selected) ? 10 : 9,
               fontWeight: states.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.normal,
             );
@@ -1351,7 +1356,7 @@ class _HomePageState extends State<HomePage> {
           destinations: [
             NavigationDestination(
               icon: Icon(Icons.home_outlined, color: homeSecondaryText, size: 19),
-              selectedIcon: Icon(Icons.home, color: gold, size: 19),
+              selectedIcon: Icon(Icons.home, color: bottomNavPrimary, size: 19),
               label: appText('الرئيسية', 'Home', 'Ana Sayfa'),
             ),
             NavigationDestination(
@@ -1368,7 +1373,7 @@ class _HomePageState extends State<HomePage> {
             ),
             NavigationDestination(
               icon: Icon(Icons.person_outline, color: homeSecondaryText, size: 19),
-              selectedIcon: Icon(Icons.person, color: gold, size: 19),
+              selectedIcon: Icon(Icons.person, color: bottomNavPrimary, size: 19),
               label: appText('حسابي', 'My Account', 'Hesabım'),
             ),
           ],
@@ -1409,6 +1414,12 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
   Color get sectionBorder => AppTheme.sectionColor(themeSection, 'border');
   Color get sectionPackageBorder => AppTheme.sectionColor(themeSection, 'packageBorder');
   Color get sectionBadge => AppTheme.sectionColor(themeSection, 'badge');
+  Color get packageMenuBackground => AppTheme.sectionColor('packageMenu', 'background');
+  Color get packageMenuPrimary => AppTheme.sectionColor('packageMenu', 'primary');
+  Color get packageMenuPanel => AppTheme.sectionColor('packageMenu', 'panel');
+  Color get packageMenuText => AppTheme.sectionColor('packageMenu', 'text');
+  Color get packageMenuSecondaryText => AppTheme.sectionColor('packageMenu', 'secondaryText');
+  Color get packageMenuBorder => AppTheme.sectionColor('packageMenu', 'border');
 
   bool loading = true;
   bool sidebarOpen = false;
@@ -1711,8 +1722,8 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
     return Container(
       width: sidebarWidth,
       decoration: BoxDecoration(
-        color: sectionBackground,
-        border: Border(right: BorderSide(color: sectionBorder)),
+        color: packageMenuBackground,
+        border: Border(right: BorderSide(color: packageMenuBorder)),
       ),
       child: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
@@ -1722,7 +1733,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
             child: Text(
               appText('الباقات', 'PACKAGES', 'PAKETLER'),
               style: TextStyle(
-                color: sectionText,
+                color: packageMenuText,
                 fontSize: sectionFontSize,
                 fontWeight: FontWeight.bold,
               ),
@@ -1734,7 +1745,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
             return Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Material(
-                color: active ? const Color(0xFFE50914) : sectionPanel,
+                color: active ? packageMenuPrimary : packageMenuPanel,
                 borderRadius: BorderRadius.circular(8),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
@@ -1747,7 +1758,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                         children: [
                           Icon(
                             Icons.live_tv,
-                            color: active ? Colors.white : Colors.white70,
+                            color: active ? packageMenuText : packageMenuSecondaryText,
                             size: packageIconSize,
                           ),
                           const SizedBox(width: 6),
@@ -1757,7 +1768,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: Colors.white,
+                                color: packageMenuText,
                                 fontSize: packageFontSize,
                                 fontWeight: active
                                     ? FontWeight.bold
@@ -3824,6 +3835,12 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   Color get liveButton => AppTheme.sectionColor('live', 'button');
   Color get liveBorder => AppTheme.sectionColor('live', 'border');
   Color get livePackageBorder => AppTheme.sectionColor('live', 'packageBorder');
+  Color get packageMenuBackground => AppTheme.sectionColor('packageMenu', 'background');
+  Color get packageMenuPrimary => AppTheme.sectionColor('packageMenu', 'primary');
+  Color get packageMenuPanel => AppTheme.sectionColor('packageMenu', 'panel');
+  Color get packageMenuText => AppTheme.sectionColor('packageMenu', 'text');
+  Color get packageMenuSecondaryText => AppTheme.sectionColor('packageMenu', 'secondaryText');
+  Color get packageMenuBorder => AppTheme.sectionColor('packageMenu', 'border');
 
   bool loading = true;
   String? error;
@@ -3909,18 +3926,18 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
       width: sidebarWidth,
       child: Material(
         elevation: 12,
-        color: liveBackground,
+        color: packageMenuBackground,
         child: ListView(
           padding: const EdgeInsets.all(8),
           children: [
-            Text('الباقات', style: TextStyle(color: liveText, fontSize: sectionFontSize, fontWeight: FontWeight.bold)),
+            Text('الباقات', style: TextStyle(color: packageMenuText, fontSize: sectionFontSize, fontWeight: FontWeight.bold)),
             ...packages.map((package) {
               final id = package['id'].toString();
               final active = id == selectedPackageId;
               return Padding(
                 padding: const EdgeInsets.only(top: 7),
                 child: Material(
-                  color: active ? const Color(0xFFE50914) : livePanel,
+                  color: active ? packageMenuPrimary : packageMenuPanel,
                   borderRadius: BorderRadius.circular(8),
                   child: InkWell(
                     onTap: () {
@@ -3936,7 +3953,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                             _livePackageLabel(package),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: Colors.white, fontSize: packageFontSize),
+                            style: TextStyle(color: packageMenuText, fontSize: packageFontSize),
                           )),
                         ]),
                       ),
