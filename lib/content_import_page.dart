@@ -784,7 +784,6 @@ class _ContentImportPageState extends State<ContentImportPage> {
             }
             await AuthService.client.from('playback_servers').insert(serverRows);
           }
-          existingRecords.add({'id': id, 'title': title, 'release_year': year});
           setState(() => imported++);
         } catch (_) { setState(() => failed++); }
       }
