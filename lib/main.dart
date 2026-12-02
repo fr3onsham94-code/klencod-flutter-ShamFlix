@@ -2021,8 +2021,8 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                               Positioned(
                                 left: sidebarOpen
                                     ? sidebarWidth + 8
-                                    : ((MediaQuery.of(context).size.width - sidebarButtonSize) * sidebarButtonX / 100).clamp(0, MediaQuery.of(context).size.width - sidebarButtonSize),
-                                top: ((MediaQuery.of(context).size.height - sidebarButtonSize - 90) * sidebarButtonY / 100).clamp(0, MediaQuery.of(context).size.height - sidebarButtonSize - 90),
+                                    : ((MediaQuery.of(context).size.width - sidebarButtonSize) * sidebarButtonX / 100).clamp(0, MediaQuery.of(context).size.width - sidebarButtonSize).toDouble(),
+                                top: ((MediaQuery.of(context).size.height - sidebarButtonSize - 90) * sidebarButtonY / 100).clamp(0, MediaQuery.of(context).size.height - sidebarButtonSize - 90).toDouble(),
                                 child: SizedBox(
                                   width: sidebarButtonSize,
                                   height: sidebarButtonSize,
@@ -4522,8 +4522,8 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                   Positioned(
                     left: sidebarOpen
                         ? sidebarWidth + 8
-                        : ((MediaQuery.of(context).size.width - sidebarButtonSize) * sidebarButtonX / 100).clamp(0, MediaQuery.of(context).size.width - sidebarButtonSize),
-                    top: ((MediaQuery.of(context).size.height - sidebarButtonSize - 90) * sidebarButtonY / 100).clamp(0, MediaQuery.of(context).size.height - sidebarButtonSize - 90),
+                        : ((MediaQuery.of(context).size.width - sidebarButtonSize) * sidebarButtonX / 100).clamp(0, MediaQuery.of(context).size.width - sidebarButtonSize).toDouble(),
+                    top: ((MediaQuery.of(context).size.height - sidebarButtonSize - 90) * sidebarButtonY / 100).clamp(0, MediaQuery.of(context).size.height - sidebarButtonSize - 90).toDouble(),
                     child: SizedBox(
                       width: sidebarButtonSize,
                       height: sidebarButtonSize,
