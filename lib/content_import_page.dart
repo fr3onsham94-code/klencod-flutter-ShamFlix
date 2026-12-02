@@ -161,6 +161,10 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> startBackgroundImport() async {
+    if (scanning || importing || _backgroundImportRunning) {
+      message('لا يمكن بدء استيراد جديد قبل انتهاء العملية الحالية.', true);
+      return;
+    }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
     final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList();
     if (chosen.isEmpty || packageIds.isEmpty) {
@@ -220,7 +224,16 @@ class _ContentImportPageState extends State<ContentImportPage> {
     if (mounted) setState(() => loadingPackages = false);
   }
 
+  bool get _backgroundImportRunning {
+    final status = backgroundJob?['status']?.toString();
+    return status == 'queued' || status == 'running';
+  }
+
   Future<void> scan() async {
+    if (scanning || importing || _backgroundImportRunning) {
+      message('في عملية استيراد أو جلب جارية. انتظر حتى تنتهي قبل بدء عملية جديدة.', true);
+      return;
+    }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
     if (url.text.trim().isEmpty) {
       message('أدخل رابط صفحة القسم', true);
@@ -599,6 +612,10 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> importSelected() async {
+    if (scanning || importing || _backgroundImportRunning) {
+      message('انتظر حتى ينتهي جلب الصفحات أو الاستيراد الجاري أولاً.', true);
+      return;
+    }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
     final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList();
     if (chosen.isEmpty || packageIds.isEmpty) {
@@ -1059,7 +1076,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
                   ),
               ],
               OutlinedButton.icon(
-                onPressed: scanning || importing ? null : scan,
+                onPressed: scanning || importing || _backgroundImportRunning ? null : scan,
                 icon: scanning ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.travel_explore),
                 label: Text(scanning ? 'جارٍ فحص الموقع...' : 'فحص القسم وجلب المحتوى'),
@@ -1121,7 +1138,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
               ),
             ),
             FilledButton.icon(
-              onPressed: importing || selected.isEmpty ? null : importSelected,
+              onPressed: scanning || importing || _backgroundImportRunning || selected.isEmpty ? null : importSelected,
               icon: importing ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.cloud_upload_outlined),
               label: Text(importing ? 'جارٍ الاستيراد...' : 'استيراد ونشر ' + selected.length.toString() + ' عنصر'),
@@ -1129,7 +1146,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: importing || selected.isEmpty ? null : startBackgroundImport,
+              onPressed: scanning || importing || _backgroundImportRunning || selected.isEmpty ? null : startBackgroundImport,
               icon: const Icon(Icons.downloading_outlined),
               label: const Text('استيراد بالخلفية'),
             ),
