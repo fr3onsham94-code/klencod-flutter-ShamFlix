@@ -222,24 +222,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
       return;
     }
     try {
-      // Background workers cannot pause to ask the admin how to handle each duplicate.
-      // Require foreground import when a likely duplicate exists so the choice is explicit.
-      final table = type == 'movie' ? 'movies' : 'series';
-      final existingRows = await AuthService.client.from(table).select('title,release_year');
-      final existingRecords = existingRows.map((row) => Map<String, dynamic>.from(row)).toList();
-      final hasLikelyDuplicate = chosen.any((item) {
-        final title = item['title']?.toString().trim() ?? '';
-        final year = item['release_year']?.toString() ?? '';
-        return existingRecords.any((record) {
-          final oldYear = record['release_year']?.toString() ?? '';
-          final yearsCompatible = oldYear.isEmpty || year.isEmpty || oldYear == year;
-          return yearsCompatible && _titleSimilarity(title, record['title']?.toString() ?? '') >= 0.78;
-        });
-      });
-      if (hasLikelyDuplicate) {
-        message('يوجد فيلم أو مسلسل مشابه محفوظ مسبقاً. استخدم الاستيراد المباشر لاختيار: إلغاء، نسخة جديدة، أو إضافته إلى الباقة المحددة.', true);
-        return;
-      }
+      // Duplicate items are skipped automatically by the background worker.
       await ShamFlixBackgroundImportService.start(
         items: chosen,
         packageIds: packageIds.toList(),
@@ -388,62 +371,6 @@ class _ContentImportPageState extends State<ContentImportPage> {
     }
     final distance = previous[b.length];
     return 1 - distance / (a.length > b.length ? a.length : b.length);
-  }
-
-  Future<Map<String, dynamic>?> _askDuplicateAction(
-    String importedTitle,
-    List<Map<String, dynamic>> matches,
-    bool allowSeasonMerge,
-  ) async {
-    if (matches.isEmpty) return {'action': 'new'};
-    var selectedId = matches.first['id'].toString();
-    final seasonController = TextEditingController(text: '2');
-    try {
-      return await showDialog<Map<String, dynamic>>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            title: const Text('تم العثور على محتوى مشابه'),
-            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('العنوان الجديد: $importedTitle'),
-              const SizedBox(height: 10),
-              const Text('قد يكون هذا العمل موجوداً مسبقاً. اختر كيف تريد المتابعة:'),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                value: selectedId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'المحتوى الموجود الأقرب'),
-                items: matches.map((item) => DropdownMenuItem<String>(
-                  value: item['id'].toString(),
-                  child: Text('${item['title'] ?? 'بدون عنوان'}${item['release_year'] == null ? '' : ' (${item['release_year']})'}', overflow: TextOverflow.ellipsis),
-                )).toList(),
-                onChanged: (value) { if (value != null) setDialogState(() => selectedId = value); },
-              ),
-              if (allowSeasonMerge) ...[
-                const SizedBox(height: 10),
-                TextField(controller: seasonController, keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'رقم الموسم المراد ضمه', hintText: 'مثلاً 2')),
-              ],
-            ]),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'skip'}), child: const Text('إلغاء الاستيراد')),
-              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'add_to_packages', 'content_id': selectedId}), child: const Text('إضافة للباقة المحددة')),
-              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'new'}), child: const Text('إضافة كنسخة جديدة')), 
-              if (allowSeasonMerge)
-                FilledButton(onPressed: () {
-                  final season = int.tryParse(seasonController.text.trim());
-                  if (season == null || season < 1 || season > 100) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أدخل رقم موسم صحيحاً')));
-                    return;
-                  }
-                  Navigator.pop(dialogContext, {'action': 'merge', 'series_id': selectedId, 'season_number': season});
-                }, child: const Text('دمج كموسم')),
-            ],
-          ),
-        ),
-      );
-    } finally { seasonController.dispose(); }
   }
 
   bool _isAkwamPage(dynamic value) {
@@ -774,61 +701,9 @@ class _ContentImportPageState extends State<ContentImportPage> {
           ..sort((a, b) => (b['_match_score'] as double).compareTo(a['_match_score'] as double));
 
         if (similarMatches.isNotEmpty) {
-          final choice = await _askDuplicateAction(title, similarMatches, type == 'series');
-          final action = choice?['action']?.toString() ?? 'skip';
-          if (action == 'skip') {
-            setState(() => duplicates++);
-            continue;
-          }
-          if (action == 'add_to_packages') {
-            await _ensureContentInPackages(type, choice!['content_id'].toString());
-            setState(() => duplicates++);
-            continue;
-          }
-          if (action == 'merge' && type == 'series') {
-            final targetSeriesId = choice!['series_id'].toString();
-            final targetSeasonNumber = choice['season_number'] as int;
-            try {
-              await _ensureSeriesInPackage(targetSeriesId);
-              await AuthService.client.from('series').update({
-                'source_monitor_enabled': monitorSeries,
-                'source_monitor_interval_minutes': monitorInterval,
-              }).eq('id', targetSeriesId);
-              await AuthService.client.from('series').update({
-                'source_page_url': emptyNull(item['page_url']),
-              }).eq('id', targetSeriesId).isFilter('source_page_url', null);
-              if (_isAkwamPage(item['page_url'])) {
-                akwamSeriesCount++;
-                final stats = await _saveAkwamSeriesEpisodes(
-                  targetSeriesId, item['page_url'].toString(),
-                  seasonNumber: targetSeasonNumber,
-                );
-                episodeCount += stats['episodes'] ?? 0;
-                episodeServerCount += stats['servers'] ?? 0;
-                episodeImportFailures += stats['failed'] ?? 0;
-                episodesWithoutServers += stats['without_servers'] ?? 0;
-              }
-              final sourceUri = Uri.tryParse(item['page_url']?.toString() ?? '');
-              if (monitorSeries && sourceUri != null &&
-                  (sourceUri.scheme == 'https' || sourceUri.scheme == 'http') &&
-                  sourceUri.host.isNotEmpty) {
-                await AuthService.client.from('series_source_monitors').upsert({
-                  'series_id': targetSeriesId,
-                  'source_url': sourceUri.toString(),
-                  'source_host': sourceUri.host,
-                  'season_number': targetSeasonNumber,
-                  'check_interval_minutes': monitorInterval,
-                  'is_active': true,
-                }, onConflict: 'series_id,source_url');
-                monitorsCreated++;
-              }
-            } catch (_) {
-              episodeImportFailures++;
-            }
-            setState(() => duplicates++);
-            continue;
-          }
-          // action == 'new': intentionally continue to the normal insert path.
+          // One automatic policy for both import modes: skip every duplicate.
+          setState(() => duplicates++);
+          continue;
         }
         try {
           final data = <String, dynamic>{
@@ -851,6 +726,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
               type == 'movie' ? movieMonitorInterval : monitorInterval;
           final saved = await AuthService.client.from(table).insert(data).select('id').single();
           final id = saved['id'].toString();
+          existingRecords.add({'id': id, 'title': title, 'release_year': year});
           await _ensureContentInPackages(type, id);
 
           if (type == 'series' && _isAkwamPage(item['page_url'])) {
