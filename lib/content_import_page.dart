@@ -161,7 +161,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
 
   Future<void> startBackgroundImport() async {
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
-    final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList();
+    final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList();
     if (chosen.isEmpty || packageIds.isEmpty) {
       message(packageIds.isEmpty ? 'اختر باقة واحدة على الأقل' : 'حدد العناصر التي تريد استيرادها', true);
       return;
@@ -579,7 +579,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
 
   Future<void> importSelected() async {
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
-    final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList();
+    final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList();
     if (chosen.isEmpty || packageIds.isEmpty) return;
     setState(() { importing = true; imported = 0; duplicates = 0; failed = 0; monitorsCreated = 0; monitorFailures = 0; movieMonitorCreated = 0; movieMonitorFailures = 0; });
     try {
