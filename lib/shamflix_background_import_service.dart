@@ -209,6 +209,14 @@ class ShamFlixBackgroundImportService {
     final categories = (job['categories'] as List? ?? []).map((v) => v.toString()).toList();
     final rows = await AuthService.client.from(table).select('id,title,release_year');
     final known = rows.map((v) => Map<String, dynamic>.from(v)).toList();
+    final blockedRows = await AuthService.client
+        .from('blocked_content_titles')
+        .select('normalized_title')
+        .eq('content_type', type);
+    final blockedTitles = blockedRows
+        .map((row) => row['normalized_title']?.toString() ?? '')
+        .where((value) => value.isNotEmpty)
+        .toSet();
 
     final resumeAt = ((job['processed'] as num?) ?? 0).toInt().clamp(0, items.length);
     for (var itemIndex = resumeAt; itemIndex < items.length; itemIndex++) {
@@ -224,6 +232,9 @@ class ShamFlixBackgroundImportService {
           );
         }
         if (title.isEmpty) throw Exception('عنصر بلا عنوان');
+        if (blockedTitles.contains(_normalize(title))) {
+          throw Exception('SHAMFLIX_BLOCKED_TITLE');
+        }
         final year = int.tryParse(item['release_year']?.toString() ?? '');
         final norm = _normalize(title);
         final duplicate = known.any((r) {
@@ -354,8 +365,13 @@ class ShamFlixBackgroundImportService {
           job['imported'] = (job['imported'] as int) + 1;
         }
       } catch (e) {
-        job['failed'] = (job['failed'] as int) + 1;
-        job['last_error'] = e.toString();
+        if (e.toString().contains('SHAMFLIX_BLOCKED_TITLE') ||
+            e.toString().contains('قائمة الحظر')) {
+          job['duplicates'] = (job['duplicates'] as int) + 1;
+        } else {
+          job['failed'] = (job['failed'] as int) + 1;
+          job['last_error'] = e.toString();
+        }
       }
       // لا تسمح لنسخة المهمة المحلية بالكتابة فوق طلب إلغاء وصل أثناء معالجة العنصر.
       final latestAfterItem = await ShamFlixBackgroundImportService.job(expectedJobId);
