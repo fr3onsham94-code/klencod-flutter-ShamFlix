@@ -8,7 +8,9 @@ import 'content_page_import_service.dart';
 /// It follows ordinary pagination only and never bypasses access controls.
 class ContentCategoryImportService {
   static const int maxPages = 100;
-  static const int maxItems = 500;
+  static const int maxItems = 3000;
+  static const int detailBatchSize = 50;
+  static const int detailConcurrency = 3;
   static const int maxHtmlBytes = 2 * 1024 * 1024;
 
   static Future<List<Map<String, dynamic>>> scan(
@@ -69,9 +71,17 @@ class ContentCategoryImportService {
 
     final results = <Map<String, dynamic>>[];
     final ordered = candidates.values.toList();
-    for (var start = 0; start < ordered.length; start += 3) {
-      final batch = ordered.skip(start).take(3);
-      final inspected = await Future.wait(batch.map((candidate) async {
+
+    // Inspect a limited number of detail pages at a time. Each batch is
+    // processed with low concurrency to avoid overwhelming the source site
+    // and to keep memory/network pressure predictable for large imports.
+    for (var batchStart = 0;
+        batchStart < ordered.length;
+        batchStart += detailBatchSize) {
+      final detailBatch = ordered.skip(batchStart).take(detailBatchSize).toList();
+      for (var start = 0; start < detailBatch.length; start += detailConcurrency) {
+        final batch = detailBatch.skip(start).take(detailConcurrency);
+        final inspected = await Future.wait(batch.map((candidate) async {
         try {
           final details = await ContentPageImportService.inspect(candidate['page_url'].toString());
           final inspectedTitle = details['title']?.toString() ?? '';
@@ -95,8 +105,13 @@ class ContentCategoryImportService {
               )) return null;
           return candidate;
         }
-      }));
-      results.addAll(inspected.whereType<Map<String, dynamic>>());
+        }));
+        results.addAll(inspected.whereType<Map<String, dynamic>>());
+      }
+      // Small pause between groups of detail pages; the UI remains responsive.
+      if (batchStart + detailBatchSize < ordered.length) {
+        await Future.delayed(const Duration(milliseconds: 250));
+      }
     }
     if (scanIncomplete) {
       for (final item in results) {
