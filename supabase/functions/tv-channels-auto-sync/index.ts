@@ -276,14 +276,22 @@ async function validatePublicPlaylistUrl(url: URL, allowNonStandardPort = false)
 
 async function fetchNumberedHlsChannels(source: PlaylistSource) {
   const template = new URL(source.url);
-  const match = template.pathname.match(/^(.*\\/UMStream\\/)(\\d+)(\\/index\\.m3u8?)$/i);
-  if (!match) throw new Error('Numbered HLS URL must use /UMStream/{number}/index.m3u8');
+  const match = template.pathname.match(/^(.*\/UMStream\/)(\d+)(\/index\.m3u8?)$/i);
+  if (!match) throw new Error("Numbered HLS URL must use /UMStream/{number}/index.m3u8");
   await validatePublicPlaylistUrl(template);
-  const found: Array<{sourceId:string;sourceName:string;key:string;name:string;nameEn:string;tvgId:string;logo:string;category:string;url:string;position:number;tvgLanguage:string;tvgCountry:string;groupTitle:string}> = [];
+
+  const found: Array<{
+    sourceId:string;sourceName:string;key:string;name:string;nameEn:string;tvgId:string;
+    logo:string;category:string;url:string;position:number;tvgLanguage:string;
+    tvgCountry:string;groupTitle:string;
+  }> = [];
   const MAX_NUMBER = 100;
   const BATCH_SIZE = 8;
   for (let start = 1; start <= MAX_NUMBER; start += BATCH_SIZE) {
-    const numbers = Array.from({length: Math.min(BATCH_SIZE, MAX_NUMBER - start + 1)}, (_, offset) => start + offset);
+    const numbers = Array.from(
+      { length: Math.min(BATCH_SIZE, MAX_NUMBER - start + 1) },
+      (_, offset) => start + offset,
+    );
     const results = await Promise.all(numbers.map(async (number) => {
       const target = new URL(template.toString());
       target.pathname = match[1] + number + match[3];
@@ -292,29 +300,60 @@ async function fetchNumberedHlsChannels(source: PlaylistSource) {
         let response: Response | null = null;
         for (let hop = 0; hop <= 3; hop++) {
           await validatePublicPlaylistUrl(current);
-          response = await fetch(current.toString(), {redirect:'manual', signal:AbortSignal.timeout(10000), headers:{'User-Agent':'ShamFlix-TV-Aggregator/1.0','Accept':'application/vnd.apple.mpegurl,application/x-mpegURL,text/plain,*/*'}});
+          response = await fetch(current.toString(), {
+            redirect: "manual",
+            signal: AbortSignal.timeout(10000),
+            headers: {
+              "User-Agent": "ShamFlix-TV-Aggregator/1.0",
+              "Accept": "application/vnd.apple.mpegurl,application/x-mpegURL,text/plain,*/*",
+            },
+          });
           if (response.status < 300 || response.status >= 400) break;
-          const location = response.headers.get('location');
+          const location = response.headers.get("location");
           if (!location || hop === 3) return null;
           current = new URL(location, current);
         }
         if (!response?.ok) return null;
         const body = await response.text();
         if (new TextEncoder().encode(body).length > 512 * 1024) return null;
-        if (!/^\\s*#EXTM3U\\b/m.test(body) || !/#EXT-X-(?:STREAM-INF|TARGETDURATION|MEDIA-SEQUENCE|PLAYLIST-TYPE)\\b/i.test(body)) return null;
+        if (!/^\s*#EXTM3U\b/m.test(body) ||
+            !/#EXT-X-(?:STREAM-INF|TARGETDURATION|MEDIA-SEQUENCE|PLAYLIST-TYPE)\b/i.test(body)) {
+          return null;
+        }
         const safeUrl = safeStreamUrl(current.toString());
         if (!safeUrl) return null;
-        const name = source.name + ' ' + number;
-        return {sourceId:source.id,sourceName:source.name,key:canonicalKey('',name,source.id),name,nameEn:name,tvgId:'umstream-'+number,logo:'',category:categoryOf('',name),url:safeUrl,position:number,tvgLanguage:'',tvgCountry:'',groupTitle:''};
-      } catch { return null; }
+        const name = source.name + " " + number;
+        return {
+          sourceId: source.id,
+          sourceName: source.name,
+          key: canonicalKey("", name, source.id),
+          name,
+          nameEn: name,
+          tvgId: "umstream-" + number,
+          logo: "",
+          category: categoryOf("", name),
+          url: safeUrl,
+          position: number,
+          tvgLanguage: "",
+          tvgCountry: "",
+          groupTitle: "",
+        };
+      } catch {
+        return null;
+      }
     }));
     for (const entry of results) if (entry) found.push(entry);
   }
-  if (!found.length) throw new Error('No numbered HLS channels were found in the first 100 numbers');
+  if (!found.length) {
+    throw new Error("No numbered HLS channels were found in the first 100 numbers");
+  }
   return found;
 }
+
 async function fetchPlaylist(source: PlaylistSource, db: any) {
-  if (source.sourceType === 'numbered_hls') return await fetchNumberedHlsChannels(source);
+  if (/\/UMStream\/\d+\/index\.m3u8?$/i.test(new URL(source.url).pathname)) {
+    return await fetchNumberedHlsChannels(source);
+  }
   if (source.sourceType === "website") {
     return source.websiteAdapter === "aloula"
       ? await fetchAloulaWebsite(source)
