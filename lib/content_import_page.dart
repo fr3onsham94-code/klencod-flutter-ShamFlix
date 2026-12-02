@@ -168,6 +168,24 @@ class _ContentImportPageState extends State<ContentImportPage> {
       return;
     }
     try {
+      // Background workers cannot pause to ask the admin how to handle each duplicate.
+      // Require foreground import when a likely duplicate exists so the choice is explicit.
+      final table = type == 'movie' ? 'movies' : 'series';
+      final existingRows = await AuthService.client.from(table).select('title,release_year');
+      final existingRecords = existingRows.map((row) => Map<String, dynamic>.from(row)).toList();
+      final hasLikelyDuplicate = chosen.any((item) {
+        final title = item['title']?.toString().trim() ?? '';
+        final year = item['release_year']?.toString() ?? '';
+        return existingRecords.any((record) {
+          final oldYear = record['release_year']?.toString() ?? '';
+          final yearsCompatible = oldYear.isEmpty || year.isEmpty || oldYear == year;
+          return yearsCompatible && _titleSimilarity(title, record['title']?.toString() ?? '') >= 0.78;
+        });
+      });
+      if (hasLikelyDuplicate) {
+        message('يوجد فيلم أو مسلسل مشابه محفوظ مسبقاً. استخدم الاستيراد المباشر لاختيار: إلغاء، نسخة جديدة، أو إضافته إلى الباقة المحددة.', true);
+        return;
+      }
       await ShamFlixBackgroundImportService.start(
         items: chosen,
         packageIds: packageIds.toList(),
@@ -583,7 +601,10 @@ class _ContentImportPageState extends State<ContentImportPage> {
   Future<void> importSelected() async {
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
     final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList();
-    if (chosen.isEmpty || packageIds.isEmpty) return;
+    if (chosen.isEmpty || packageIds.isEmpty) {
+      message(packageIds.isEmpty ? 'اختر باقة واحدة على الأقل قبل الحفظ' : 'حدد العناصر التي تريد استيرادها', true);
+      return;
+    }
     setState(() { importing = true; imported = 0; duplicates = 0; failed = 0; monitorsCreated = 0; monitorFailures = 0; movieMonitorCreated = 0; movieMonitorFailures = 0; });
     try {
       final table = type == 'movie' ? 'movies' : 'series';
