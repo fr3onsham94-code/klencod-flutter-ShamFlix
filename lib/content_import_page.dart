@@ -40,6 +40,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
   final List<Map<String, dynamic>> _scanQueue = [];
   bool _drainingScanQueue = false;
   bool _manualScanLeaseHeld = false;
+  DateTime? _lastScanLeaseRenewal;
 
   Future<void> _setManualScanLease(bool active) async {
     final now = DateTime.now().toUtc();
@@ -52,6 +53,16 @@ class _ContentImportPageState extends State<ContentImportPage> {
       'updated_at': now.toIso8601String(),
     }, onConflict: 'id');
     _manualScanLeaseHeld = active;
+  }
+
+  Future<void> _renewManualScanLease() async {
+    final now = DateTime.now();
+    if (_lastScanLeaseRenewal != null &&
+        now.difference(_lastScanLeaseRenewal!) < const Duration(seconds: 30)) {
+      return;
+    }
+    await _setManualScanLease(true);
+    _lastScanLeaseRenewal = now;
   }
 
   Future<void> _waitForAutomaticMonitoring() async {
@@ -315,7 +326,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
           final foundItems = await ContentCategoryImportService.scan(
             requestUrl,
             pageLimit: requestPages,
-            onProgress: () => _setManualScanLease(true),
+            onProgress: _renewManualScanLease,
           );
           if (!mounted) return;
           setState(() {
