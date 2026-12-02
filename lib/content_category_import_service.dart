@@ -17,6 +17,7 @@ class ContentCategoryImportService {
     String rawUrl, {
     int pageLimit = maxPages,
     int itemLimit = maxItems,
+    Future<void> Function()? onProgress,
   }) async {
     var current = _validatedUri(rawUrl);
     if (ContentPageImportService.isRejectedContentPage(current.toString())) {
@@ -35,6 +36,7 @@ class ContentCategoryImportService {
 
     final sectionUri = current;
     for (var page = 1; page <= pageLimit && candidates.length < itemLimit; page++) {
+      await onProgress?.call();
       final pageUri = isAkwamPaginatedSection
           ? sectionUri.replace(queryParameters: {
               ...sectionUri.queryParameters,
@@ -80,6 +82,7 @@ class ContentCategoryImportService {
         batchStart += detailBatchSize) {
       final detailBatch = ordered.skip(batchStart).take(detailBatchSize).toList();
       for (var start = 0; start < detailBatch.length; start += detailConcurrency) {
+        await onProgress?.call();
         final batch = detailBatch.skip(start).take(detailConcurrency);
         final inspected = await Future.wait(batch.map((candidate) async {
         try {
