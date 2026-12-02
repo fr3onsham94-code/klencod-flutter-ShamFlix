@@ -211,18 +211,25 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> startBackgroundImport() async {
-    if (scanning || importing) {
-      message('انتظر انتهاء فحص الرابط الحالي قبل إرسال أمر الاستيراد.', true);
+    if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
+    final requestedUrl = url.text.trim();
+    final requestedPages = int.tryParse(pageCount.text.trim()) ?? 1;
+    final chosen = requestedUrl.isEmpty
+        ? items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList()
+        : <Map<String, dynamic>>[];
+    if (packageIds.isEmpty) {
+      message('اختر باقة واحدة على الأقل', true);
       return;
     }
-    if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
-    final chosen = items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList();
-    if (chosen.isEmpty || packageIds.isEmpty) {
-      message(packageIds.isEmpty ? 'اختر باقة واحدة على الأقل' : 'حدد العناصر التي تريد استيرادها', true);
+    if (requestedUrl.isNotEmpty && (requestedPages < 1 || requestedPages > 100)) {
+      message('عدد الصفحات يجب أن يكون بين 1 و100', true);
+      return;
+    }
+    if (requestedUrl.isEmpty && chosen.isEmpty) {
+      message('أدخل رابط القسم لإجراء الفحص بالخلفية أو حدد عناصر مفحوصة', true);
       return;
     }
     try {
-      // Duplicate items are skipped automatically by the background worker.
       await ShamFlixBackgroundImportService.start(
         items: chosen,
         packageIds: packageIds.toList(),
@@ -233,12 +240,13 @@ class _ContentImportPageState extends State<ContentImportPage> {
         monitorMovies: monitorMovies,
         seriesMonitorInterval: monitorInterval,
         movieMonitorInterval: movieMonitorInterval,
-        categoryUrl: url.text.trim(),
+        categoryUrl: requestedUrl,
+        pageLimit: requestedPages,
       );
       await _refreshBackgroundJob();
       if (!mounted) return;
       _backgroundJobTimer ??= Timer.periodic(const Duration(seconds: 3), (_) => _refreshBackgroundJob());
-      message('بدأ الاستيراد بالخلفية. يمكنك مغادرة هذه الصفحة وسيبقى التقدم محفوظاً.');
+      message('تمت إضافة رابط القسم إلى طابور الخلفية. سيجري الفحص ثم الاستيراد حتى بعد مغادرة التطبيق.');
     } catch (e) {
       message(e.toString().replaceFirst('Exception: ', ''), true);
     }
