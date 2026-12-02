@@ -24,13 +24,16 @@ void shamflixImportCallbackDispatcher() {
       if (!ok || !AuthService.isAdmin) {
         await ShamFlixBackgroundImportService._status('failed', expectedJobId: inputData?['job_id']?.toString(),
           error: 'انتهت جلسة المدير أو لم تعد صالحة. افتح التطبيق وسجّل الدخول ثم أعد المحاولة.');
-        return false;
+        // Mark this job failed but complete the WorkManager chain so later
+        // queued category URLs are still allowed to run.
+        return true;
       }
       await ShamFlixBackgroundImportService._run(inputData?['job_id']?.toString());
       return true;
     } catch (e) {
       await ShamFlixBackgroundImportService._status('failed', error: e.toString(), expectedJobId: inputData?['job_id']?.toString());
-      return false;
+      // A failed URL must not poison the appended queue behind it.
+      return true;
     }
   });
 }
