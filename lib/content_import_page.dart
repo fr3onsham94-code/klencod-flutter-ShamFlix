@@ -123,7 +123,25 @@ class _ContentImportPageState extends State<ContentImportPage> {
       _backgroundJobTimer?.cancel();
       _backgroundJobTimer = null;
     }
-    setState(() => backgroundJob = job);
+    setState(() {
+      backgroundJob = job;
+      if (job?['scan_only'] == true && status == 'completed') {
+        final restored = (job?['items'] as List? ?? [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        items = restored;
+        selected
+          ..clear()
+          ..addAll(restored.map((item) => item['page_url']?.toString() ?? '')
+              .where((value) => value.isNotEmpty));
+        final savedType = job?['content_type']?.toString();
+        if (savedType == 'movie' || savedType == 'series') type = savedType!;
+        final savedUrl = job?['category_url']?.toString() ?? '';
+        if (savedUrl.isNotEmpty) url.text = savedUrl;
+        previewExpanded = restored.isNotEmpty;
+      }
+    });
   }
 
   Future<void> _choosePackages() async {
@@ -271,8 +289,8 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> scan() async {
-    if (importing) {
-      message('انتظر انتهاء عملية الاستيراد المباشر قبل فحص رابط جديد.', true);
+    if (importing || _backgroundImportRunning) {
+      message('انتظر انتهاء مهمة الخلفية الحالية قبل إرسال فحص جديد.', true);
       return;
     }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
@@ -286,14 +304,35 @@ class _ContentImportPageState extends State<ContentImportPage> {
       message('عدد الصفحات يجب أن يكون بين 1 و100', true);
       return;
     }
-    setState(() {
-      _scanQueue.add({'url': requestedUrl, 'pages': requestedPages});
-    });
-    if (scanning || _drainingScanQueue) {
-      message('تمت إضافة عملية الجلب إلى الطابور؛ ستبدأ تلقائياً بعد انتهاء العمليات السابقة.');
-      return;
+    try {
+      await ShamFlixBackgroundImportService.start(
+        items: const [],
+        packageIds: const [],
+        contentType: type,
+        categories: selectedCategories.toList(),
+        publish: publish,
+        monitorSeries: monitorSeries,
+        monitorMovies: monitorMovies,
+        seriesMonitorInterval: monitorInterval,
+        movieMonitorInterval: movieMonitorInterval,
+        categoryUrl: requestedUrl,
+        pageLimit: requestedPages,
+        scanOnly: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        items = [];
+        selected.clear();
+        previewExpanded = false;
+      });
+      await _refreshBackgroundJob();
+      _backgroundJobTimer ??= Timer.periodic(
+        const Duration(seconds: 3), (_) => _refreshBackgroundJob(),
+      );
+      message('تم إرسال الفحص إلى الخلفية. ستظهر النتائج هنا عند اكتماله حتى لو غادرت الصفحة.');
+    } catch (e) {
+      message(e.toString().replaceFirst('Exception: ', ''), true);
     }
-    await _drainScanQueue();
   }
 
   Future<void> _drainScanQueue() async {
@@ -1054,14 +1093,13 @@ class _ContentImportPageState extends State<ContentImportPage> {
                   ),
               ],
               OutlinedButton.icon(
-                onPressed: importing ? null : scan,
-                icon: scanning ? const Icon(Icons.playlist_add)
+                onPressed: importing || _backgroundImportRunning ? null : scan,
+                icon: _backgroundImportRunning
+                    ? const Icon(Icons.hourglass_top)
                     : const Icon(Icons.travel_explore),
-                label: Text(scanning
-                    ? 'إضافة جلب للطابور (${_scanQueue.length} منتظر)'
-                    : _scanQueue.isNotEmpty
-                        ? 'جلب التالي • ${_scanQueue.length} بالانتظار'
-                        : 'فحص القسم وجلب المحتوى'),
+                label: Text(_backgroundImportRunning
+                    ? 'الفحص يعمل بالخلفية...'
+                    : 'فحص القسم بالخلفية وجلب النتائج'),
               ),
               Text('يفحص عدد الصفحات الذي تحدده (حتى 100 صفحة) ويجمع حتى ' + ContentCategoryImportService.maxItems.toString() +
                   ' عنصر على دفعات لتخفيف الضغط على الموقع والجهاز. في أكوام ينتقل تلقائياً من الصفحة الأولى إلى التالية بتغيير رقم page. قد تحتاج المواقع المعتمدة على JavaScript أو التي تمنع القراءة إلى محلّل خاص.',
