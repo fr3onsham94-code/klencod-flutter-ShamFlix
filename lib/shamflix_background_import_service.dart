@@ -187,6 +187,33 @@ class ShamFlixBackgroundImportService {
       .replaceAll('ى', 'ي')
       .replaceAll('ـ', '').replaceAll(RegExp(r'[^a-z0-9\u0600-\u06FF]+'), '');
 
+  static String _comparisonTitle(String value) => _normalize(value).replaceAll(
+      RegExp(r'(?:الموسم|موسم|season|الجزء|part)(?:الاول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|\\d+)?'),
+      '');
+
+  static double _titleSimilarity(String first, String second) {
+    final a = _comparisonTitle(first);
+    final b = _comparisonTitle(second);
+    if (a.isEmpty || b.isEmpty || a.length > 100 || b.length > 100) return 0;
+    if (a == b) return 1;
+    var previous = List<int>.generate(b.length + 1, (i) => i);
+    for (var i = 1; i <= a.length; i++) {
+      final current = List<int>.filled(b.length + 1, 0);
+      current[0] = i;
+      for (var j = 1; j <= b.length; j++) {
+        final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+        current[j] = [
+          current[j - 1] + 1,
+          previous[j] + 1,
+          previous[j - 1] + cost,
+        ].reduce((x, y) => x < y ? x : y);
+      }
+      previous = current;
+    }
+    final distance = previous[b.length];
+    return 1 - distance / (a.length > b.length ? a.length : b.length);
+  }
+
   static dynamic _nullIfEmpty(dynamic value) {
     final s = value?.toString().trim() ?? '';
     return s.isEmpty ? null : s;
@@ -208,7 +235,7 @@ class ShamFlixBackgroundImportService {
         .map((v) => Map<String, dynamic>.from(v)).toList().reversed.toList();
     final packages = (job['package_ids'] as List? ?? []).map((v) => v.toString()).toList();
     final categories = (job['categories'] as List? ?? []).map((v) => v.toString()).toList();
-    final rows = await AuthService.client.from(table).select('id,title,release_year');
+    final rows = await AuthService.client.from(table).select('id,title,title_en,original_title,release_year');
     final known = rows.map((v) => Map<String, dynamic>.from(v)).toList();
     final blockedRows = await AuthService.client
         .from('blocked_content_titles')
@@ -237,12 +264,18 @@ class ShamFlixBackgroundImportService {
           throw Exception('SHAMFLIX_BLOCKED_TITLE');
         }
         final year = int.tryParse(item['release_year']?.toString() ?? '');
-        final norm = _normalize(title);
-        final duplicate = known.any((r) {
-          final oldTitle = _normalize(r['title']?.toString() ?? '');
-          final oldYear = int.tryParse(r['release_year']?.toString() ?? '');
-          return norm.isNotEmpty && norm == oldTitle &&
-              (year == null || oldYear == null || year == oldYear);
+        final duplicate = known.any((record) {
+          final titleVariants = [
+            record['title'], record['title_en'], record['original_title'],
+          ].map((value) => value?.toString().trim() ?? '')
+              .where((value) => value.isNotEmpty);
+          final score = titleVariants.isEmpty ? 0.0 : titleVariants
+              .map((value) => _titleSimilarity(title, value))
+              .reduce((a, b) => a > b ? a : b);
+          final oldYear = record['release_year']?.toString() ?? '';
+          final newYear = year?.toString() ?? '';
+          final yearsCompatible = oldYear.isEmpty || newYear.isEmpty || oldYear == newYear;
+          return score >= 0.78 && yearsCompatible;
         });
         if (duplicate) {
           // Skip duplicates completely: do not modify the existing series,
