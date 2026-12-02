@@ -24,6 +24,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
   List<Map<String, dynamic>> items = [];
   final Set<String> selected = {};
   bool loadingPackages = true, scanning = false, importing = false, publish = true;
+  bool previewExpanded = false;
   bool monitorSeries = true;
   bool monitorMovies = true;
   int monitorInterval = 15;
@@ -196,7 +197,6 @@ class _ContentImportPageState extends State<ContentImportPage> {
           .order('sort_order').order('created_at');
       packages = rows.map((e) => Map<String, dynamic>.from(e)).toList();
       packageIds.clear();
-      if (packages.isNotEmpty) packageIds.add(packages.first['id'].toString());
       error = null;
     } catch (e) { error = 'تعذر تحميل الباقات: $e'; }
     if (mounted) setState(() => loadingPackages = false);
@@ -204,8 +204,8 @@ class _ContentImportPageState extends State<ContentImportPage> {
 
   Future<void> scan() async {
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
-    if (url.text.trim().isEmpty || packageIds.isEmpty) {
-      message(packageIds.isEmpty ? 'أنشئ باقة واختر باقة واحدة على الأقل' : 'أدخل رابط صفحة القسم', true);
+    if (url.text.trim().isEmpty) {
+      message('أدخل رابط صفحة القسم', true);
       return;
     }
     setState(() { scanning = true; items = []; selected.clear(); error = null; });
@@ -221,6 +221,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
       setState(() {
         items = foundItems;
         selected.addAll(foundItems.map((e) => e['page_url'].toString()));
+        previewExpanded = true;
       });
       final incomplete = foundItems.any((item) => item['_scan_incomplete'] == true);
       message(foundItems.isEmpty
@@ -300,8 +301,9 @@ class _ContentImportPageState extends State<ContentImportPage> {
               ],
             ]),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'skip'}), child: const Text('تجاهل')),
-              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'new'}), child: const Text('إضافة كعمل جديد')),
+              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'skip'}), child: const Text('إلغاء الاستيراد')),
+              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'add_to_packages', 'content_id': selectedId}), child: const Text('إضافة للباقة المحددة')),
+              TextButton(onPressed: () => Navigator.pop(dialogContext, {'action': 'new'}), child: const Text('إضافة كنسخة جديدة')), 
               if (allowSeasonMerge)
                 FilledButton(onPressed: () {
                   final season = int.tryParse(seasonController.text.trim());
@@ -639,6 +641,11 @@ class _ContentImportPageState extends State<ContentImportPage> {
             setState(() => duplicates++);
             continue;
           }
+          if (action == 'add_to_packages') {
+            await _ensureContentInPackages(type, choice!['content_id'].toString());
+            setState(() => duplicates++);
+            continue;
+          }
           if (action == 'merge' && type == 'series') {
             final targetSeriesId = choice!['series_id'].toString();
             final targetSeasonNumber = choice['season_number'] as int;
@@ -690,9 +697,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
             'poster_url': emptyNull(item['poster_url']),
             'backdrop_url': emptyNull(item['backdrop_url']),
             'description': emptyNull(item['description']),
-            'category': selectedCategories.isNotEmpty
-                ? selectedCategories.join('، ')
-                : emptyNull(item['category']),
+            'category': _categoriesForItem(item),
             'release_year': year,
             'rating': double.tryParse(item['rating']?.toString() ?? ''),
             'director': emptyNull(item['director']),
@@ -830,6 +835,14 @@ class _ContentImportPageState extends State<ContentImportPage> {
                   : ''));
     } catch (e) { message('تعذر الاستيراد: $e', true); }
     finally { if (mounted) setState(() => importing = false); }
+  }
+
+  String? _categoriesForItem(Map<String, dynamic> item) {
+    final values = <String>{};
+    final raw = item['category']?.toString() ?? '';
+    values.addAll(raw.split(RegExp(r'[,،|;؛]+')).map((v) => v.trim()).where((v) => v.isNotEmpty));
+    values.addAll(selectedCategories);
+    return values.isEmpty ? null : values.join('، ');
   }
 
   dynamic emptyNull(dynamic value) {
@@ -1033,34 +1046,53 @@ class _ContentImportPageState extends State<ContentImportPage> {
             padding: const EdgeInsets.all(12), child: Text(error!, style: const TextStyle(color: Colors.redAccent)),
           )),
           if (items.isNotEmpty) ...[
-            Card(color: panel, child: Row(children: [
-              Expanded(child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text('المعاينة (' + items.length.toString() + ')', style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
-              )),
-              TextButton(onPressed: importing ? null : () => setState(() {
-                if (selected.length == items.length) { selected.clear(); }
-                else { selected.addAll(items.map((e) => e['page_url'].toString())); }
-              }), child: Text(selected.length == items.length ? 'إلغاء الكل' : 'تحديد الكل')),
-            ])),
-            ...items.map((item) {
-              final page = item['page_url'].toString();
-              final poster = item['poster_url']?.toString() ?? '';
-              return Card(color: panel, child: CheckboxListTile(
-                value: selected.contains(page), activeColor: accent,
-                onChanged: importing ? null : (v) => setState(() {
-                  if (v == true) selected.add(page); else selected.remove(page);
-                }),
-                title: Text(item['title']?.toString() ?? 'بدون عنوان', style: TextStyle(color: AppTheme.text)),
-                subtitle: Text([
-                  if ((item['release_year']?.toString() ?? '').isNotEmpty) item['release_year'].toString(),
-                  if ((item['category']?.toString() ?? '').isNotEmpty) item['category'].toString(),
-                ].join(' • '), style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
-                secondary: poster.isEmpty ? Icon(Icons.movie, color: accent)
-                    : Image.network(poster, width: 48, height: 68, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Icon(Icons.movie, color: accent)),
-              ));
-            }),
+            Card(
+              color: panel,
+              child: ExpansionTile(
+                initiallyExpanded: previewExpanded,
+                onExpansionChanged: (expanded) => setState(() => previewExpanded = expanded),
+                title: Text('معاينة المحتوى (${items.length})', style: TextStyle(color: accent, fontWeight: FontWeight.bold)),
+                subtitle: Text('تم تحديد ${selected.length} من ${items.length} • افتح القائمة لاختيار ما تريد', style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: importing ? null : () => setState(() {
+                        if (selected.length == items.length) { selected.clear(); }
+                        else { selected.addAll(items.map((e) => e['page_url'].toString())); }
+                      }),
+                      child: Text(selected.length == items.length ? 'إلغاء تحديد الكل' : 'تحديد الكل'),
+                    ),
+                  ),
+                  SizedBox(
+                    height: 420,
+                    child: ListView.builder(
+                      itemCount: items.length,
+                      itemBuilder: (context, index) {
+                        final item = items[index];
+                        final page = item['page_url'].toString();
+                        final poster = item['poster_url']?.toString() ?? '';
+                        return CheckboxListTile(
+                          value: selected.contains(page),
+                          activeColor: accent,
+                          onChanged: importing ? null : (v) => setState(() {
+                            if (v == true) selected.add(page); else selected.remove(page);
+                          }),
+                          title: Text(item['title']?.toString() ?? 'بدون عنوان', style: TextStyle(color: AppTheme.text)),
+                          subtitle: Text([
+                            if ((item['release_year']?.toString() ?? '').isNotEmpty) item['release_year'].toString(),
+                            if ((item['category']?.toString() ?? '').isNotEmpty) item['category'].toString(),
+                          ].join(' • '), style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                          secondary: poster.isEmpty ? Icon(Icons.movie, color: accent)
+                              : Image.network(poster, width: 48, height: 68, fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Icon(Icons.movie, color: accent)),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
             FilledButton.icon(
               onPressed: importing || selected.isEmpty ? null : importSelected,
               icon: importing ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
