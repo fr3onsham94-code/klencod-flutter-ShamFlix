@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'admin_auth_service.dart';
+import 'content_category_import_service.dart';
 import 'content_page_import_service.dart';
 import 'stream_source_detector.dart';
 
@@ -106,8 +107,12 @@ class ShamFlixBackgroundImportService {
     required int seriesMonitorInterval,
     required int movieMonitorInterval,
     required String categoryUrl,
+    int pageLimit = 1,
   }) async {
-    if (items.isEmpty || packageIds.isEmpty) throw Exception('اختر عناصر وباقة واحدة على الأقل');
+    if ((items.isEmpty && categoryUrl.trim().isEmpty) || packageIds.isEmpty) {
+      throw Exception('أدخل رابط القسم واختر باقة واحدة على الأقل');
+    }
+    if (pageLimit < 1 || pageLimit > 100) throw Exception('عدد الصفحات يجب أن يكون بين 1 و100');
     await initialize();
     final notificationPermission = await Permission.notification.request();
     if (!notificationPermission.isGranted) {
@@ -116,21 +121,25 @@ class ShamFlixBackgroundImportService {
     final job = <String, dynamic>{
       'id': DateTime.now().microsecondsSinceEpoch.toString(),
       'status': 'queued', 'content_type': contentType,
-      'items': items, 'package_ids': packageIds, 'categories': categories,
+      'items': items, 'scan_in_background': items.isEmpty,
+      'page_limit': pageLimit, 'package_ids': packageIds, 'categories': categories,
       'publish': publish, 'monitor_series': monitorSeries, 'monitor_movies': monitorMovies,
       'series_monitor_interval': seriesMonitorInterval,
       'movie_monitor_interval': movieMonitorInterval, 'category_url': categoryUrl,
       'total': items.length, 'processed': 0, 'imported': 0, 'duplicates': 0,
-      'failed': 0, 'message': 'بانتظار بدء الاستيراد',
+      'failed': 0, 'scan_progress': 0, 'phase': items.isEmpty ? 'scan' : 'import',
+      'message': items.isEmpty ? 'بانتظار فحص رابط القسم بالخلفية' : 'بانتظار بدء الاستيراد',
       'started_at': DateTime.now().toIso8601String(),
     };
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_jobStorageKey(job['id'].toString()), jsonEncode(job));
     try {
+      // All category jobs share one unique WorkManager chain. APPEND keeps
+      // them serialized while allowing new URLs to be queued during a running job.
       await Workmanager().registerOneOffTask(
-        _workUniqueName(job['id'].toString()), _taskName,
+        _workName, _taskName,
         inputData: {'job_id': job['id']},
-        existingWorkPolicy: ExistingWorkPolicy.keep,
+        existingWorkPolicy: ExistingWorkPolicy.append,
         constraints: Constraints(networkType: NetworkType.connected),
         foregroundServiceConfig: ForegroundServiceConfig(
           notificationTitle: 'ShamFlix',
@@ -148,7 +157,9 @@ class ShamFlixBackgroundImportService {
   }
 
   static Future<void> cancelJob(String id) async {
-    await Workmanager().cancelByUniqueName(_workUniqueName(id));
+    // Jobs are serialized in one WorkManager chain. Cancelling the chain
+    // would also discard later queued URLs, so cancellation is cooperative.
+
     await _status('cancelled', message: 'تم إيقاف الاستيراد', expectedJobId: id);
   }
 
@@ -231,8 +242,47 @@ class ShamFlixBackgroundImportService {
 
     final type = job['content_type'] == 'series' ? 'series' : 'movie';
     final table = type == 'movie' ? 'movies' : 'series';
-    final items = (job['items'] as List? ?? []).whereType<Map>()
+    var items = (job['items'] as List? ?? []).whereType<Map>()
         .map((v) => Map<String, dynamic>.from(v)).toList().reversed.toList();
+    if (job['scan_in_background'] == true && items.isEmpty) {
+      job['phase'] = 'scan';
+      job['message'] = 'جارٍ فحص صفحات القسم وجمع روابط المحتوى بالخلفية';
+      job['scan_progress'] = 0;
+      await _save(job);
+      var scanSteps = 0;
+      final found = await ContentCategoryImportService.scan(
+        job['category_url'].toString(),
+        pageLimit: (job['page_limit'] as num?)?.toInt() ?? 1,
+        onProgress: () async {
+          scanSteps++;
+          final latestScan = await ShamFlixBackgroundImportService.job(expectedJobId);
+          if (latestScan == null || latestScan['status'] == 'cancelled') {
+            throw Exception('تم إيقاف مهمة الجلب');
+          }
+          job['scan_progress'] = scanSteps;
+          job['message'] = 'جارٍ فحص القسم وتحليل صفحات المحتوى ($scanSteps)';
+          job['updated_at'] = DateTime.now().toIso8601String();
+          await _saveIfCurrent(job, expectedJobId);
+        },
+      );
+      final latestAfterScan = await ShamFlixBackgroundImportService.job(expectedJobId);
+      if (latestAfterScan == null || latestAfterScan['status'] == 'cancelled') return;
+      items = found.reversed.toList();
+      job['items'] = items;
+      job['total'] = items.length;
+      job['processed'] = 0;
+      job['phase'] = 'import';
+      job['scan_completed_at'] = DateTime.now().toIso8601String();
+      job['message'] = 'اكتمل الفحص: تم العثور على ${items.length} عنصر، وبدأ الاستيراد';
+      await _saveIfCurrent(job, expectedJobId);
+      if (items.isEmpty) {
+        job['status'] = 'completed';
+        job['message'] = 'اكتمل الفحص ولم يتم العثور على عناصر';
+        job['completed_at'] = DateTime.now().toIso8601String();
+        await _saveIfCurrent(job, expectedJobId);
+        return;
+      }
+    }
     final packages = (job['package_ids'] as List? ?? []).map((v) => v.toString()).toList();
     final categories = (job['categories'] as List? ?? []).map((v) => v.toString()).toList();
     final rows = await AuthService.client.from(table).select('id,title,title_en,original_title,release_year');
@@ -246,6 +296,7 @@ class ShamFlixBackgroundImportService {
         .where((value) => value.isNotEmpty)
         .toSet();
 
+    job['phase'] = 'import';
     final resumeAt = ((job['processed'] as num?) ?? 0).toInt().clamp(0, items.length);
     for (var itemIndex = resumeAt; itemIndex < items.length; itemIndex++) {
       final item = items[itemIndex];
