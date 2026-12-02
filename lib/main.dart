@@ -1355,24 +1355,27 @@ class _HomePageState extends State<HomePage> {
           },
           destinations: [
             NavigationDestination(
-              icon: Icon(Icons.home_outlined, color: homeSecondaryText, size: 19),
+              icon: Icon(Icons.home_outlined, color: bottomNavSecondaryText, size: 19),
               selectedIcon: Icon(Icons.home, color: bottomNavPrimary, size: 19),
               label: appText('الرئيسية', 'Home', 'Ana Sayfa'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.movie_outlined, color: homeSecondaryText, size: 19),
+              icon: Icon(Icons.movie_outlined, color: bottomNavSecondaryText, size: 19),
+              selectedIcon: Icon(Icons.movie, color: bottomNavPrimary, size: 19),
               label: appText('الأفلام', 'Movies', 'Filmler'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.video_library_outlined, color: homeSecondaryText, size: 19),
+              icon: Icon(Icons.video_library_outlined, color: bottomNavSecondaryText, size: 19),
+              selectedIcon: Icon(Icons.video_library, color: bottomNavPrimary, size: 19),
               label: appText('المسلسلات', 'Series', 'Diziler'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.live_tv_outlined, color: homeSecondaryText, size: 19),
+              icon: Icon(Icons.live_tv_outlined, color: bottomNavSecondaryText, size: 19),
+              selectedIcon: Icon(Icons.live_tv, color: bottomNavPrimary, size: 19),
               label: appText('مباشر', 'Live TV', 'Canlı TV'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.person_outline, color: homeSecondaryText, size: 19),
+              icon: Icon(Icons.person_outline, color: bottomNavSecondaryText, size: 19),
               selectedIcon: Icon(Icons.person, color: bottomNavPrimary, size: 19),
               label: appText('حسابي', 'My Account', 'Hesabım'),
             ),
