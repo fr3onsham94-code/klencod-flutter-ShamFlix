@@ -184,7 +184,8 @@ class ShamFlixBackgroundImportService {
   static String _normalize(String value) => value.toLowerCase()
       .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
       .replaceAll('أ', 'ا').replaceAll('إ', 'ا').replaceAll('آ', 'ا')
-      .replaceAll('ى', 'ي').replaceAll(RegExp(r'[^a-z0-9\u0600-\u06FF]+'), '');
+      .replaceAll('ى', 'ي')
+      .replaceAll('ـ', '').replaceAll(RegExp(r'[^a-z0-9\u0600-\u06FF]+'), '');
 
   static dynamic _nullIfEmpty(dynamic value) {
     final s = value?.toString().trim() ?? '';
