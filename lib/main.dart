@@ -859,21 +859,26 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              valueOf(item['title'], appText('بدون عنوان', 'Untitled', 'Başlıksız')),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: AppTheme.text,
-                fontWeight: FontWeight.bold,
+            Container(
+              width: double.infinity,
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppTheme.color('mediaTitleBackground'),
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
               ),
-            ),
-            Text(
-              valueOf(item['release_year'], 'ShamFlix'),
-              style: TextStyle(
-                color: AppTheme.secondaryText,
-                fontSize: 11,
+              child: Center(
+                child: Text(
+                  valueOf(item['title'], appText('بدون عنوان', 'Untitled', 'Başlıksız')),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppTheme.color('mediaTitleText'),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
               ),
             ),
           ],
@@ -892,7 +897,7 @@ class _HomePageState extends State<HomePage> {
       children: [
         sectionTitle(title),
         SizedBox(
-          height: 188,
+          height: 194,
           child: FutureBuilder<List<Map<String, dynamic>>>(
             future: future,
             builder: (context, snapshot) {
@@ -1838,22 +1843,24 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                         children: [
                           Expanded(child: _poster(item, width: double.infinity)),
                           const SizedBox(height: 6),
-                          Text(
-                            valueOf(item['title'],
-                                appText('بدون عنوان', 'Untitled', 'Başlıksız')),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: sectionText,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: AppTheme.color('mediaTitleBackground'),
+                              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(8)),
                             ),
-                          ),
-                          Text(
-                            valueOf(item['release_year'], ''),
-                            style: TextStyle(
-                              color: sectionSecondaryText,
-                              fontSize: 10,
+                            child: Text(
+                              valueOf(item['title'],
+                                  appText('بدون عنوان', 'Untitled', 'Başlıksız')),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: AppTheme.color('mediaTitleText'),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                         ],
@@ -4138,53 +4145,66 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   }
 
   Widget _channelTile(Map<String, dynamic> channel) {
-    final active = false;
     final logo = valueOf(channel['logo_url']);
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () => _playChannel(channel),
-      child: Container(
-        decoration: BoxDecoration(
-          color: active ? const Color(0xFF302719) : livePanel,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: active ? gold : Colors.white10, width: active ? 1.4 : 0.7),
-        ),
-        padding: const EdgeInsets.all(6),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Expanded(
-              child: Stack(
-                children: [
-                  Center(
-                    child: Container(
-                      width: double.infinity,
-                      decoration: BoxDecoration(color: liveBackground, borderRadius: BorderRadius.circular(8)),
-                      padding: const EdgeInsets.all(5),
+              child: SizedBox.expand(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(
+                      color: liveBackground,
                       child: logo.isEmpty
                           ? Icon(Icons.live_tv, color: livePrimary, size: 30)
-                          : Image.network(logo, fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => Icon(Icons.live_tv, color: livePrimary, size: 30)),
+                          : Image.network(
+                              logo,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  Icon(Icons.live_tv, color: livePrimary, size: 30),
+                            ),
                     ),
-                  ),
-                  Positioned(
-                    top: 4, right: 4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                      decoration: BoxDecoration(color: liveButton, borderRadius: BorderRadius.circular(4)),
-                      child: const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold)),
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: liveButton,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'LIVE',
+                          style: TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
+                        ),
+                      ),
                     ),
-                  ),
-                  if (active)
-                    Positioned(bottom: 4, right: 4, child: Icon(Icons.graphic_eq, color: livePrimary, size: 16)),
-                ],
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              valueOf(channel['name'], appText('قناة', 'Channel', 'Kanal')),
-              maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
-              style: TextStyle(color: active ? gold : Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+            Container(
+              height: 25,
+              width: double.infinity,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              color: AppTheme.color('channelTitleBackground'),
+              child: Text(
+                valueOf(channel['name'], appText('قناة', 'Channel', 'Kanal')),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: AppTheme.color('channelTitleText'),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),
@@ -4330,7 +4350,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                                                     crossAxisCount: gridColumns,
                                                     crossAxisSpacing: 9,
                                                     mainAxisSpacing: 9,
-                                                    childAspectRatio: 1.0,
+                                                    childAspectRatio: 0.68,
                                                   ),
                                                   itemCount: _filteredChannels.length,
                                                   itemBuilder: (context, index) => _channelTile(_filteredChannels[index]),

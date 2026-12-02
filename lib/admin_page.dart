@@ -667,6 +667,73 @@ class _AdminPageState extends State<AdminPage> {
     previewThemePalette();
   }
 
+  Widget _cardColorOption(String key, String label) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: themeSaving ? null : () => pickThemeColor(key, label),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: adminPanel,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(label, style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.w600)),
+            ),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppTheme.color(key),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white54),
+              ),
+              child: const Icon(Icons.palette_outlined, color: Colors.white, size: 19),
+            ),
+            const SizedBox(width: 8),
+            Icon(Icons.chevron_left, color: AppTheme.secondaryText),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _contentCardColorsSection() {
+    return Card(
+      color: adminPanel,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('ألوان أسماء البطاقات', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 5),
+            Text('تخصيص خلفية شريط الاسم ولون الكتابة بشكل مستقل، دون تغيير ألوان بقية التطبيق.',
+              style: TextStyle(color: AppTheme.secondaryText, fontSize: 12, height: 1.5)),
+            const SizedBox(height: 12),
+            _cardColorOption('mediaTitleBackground', 'خلفية أسماء الأفلام والمسلسلات'),
+            const SizedBox(height: 8),
+            _cardColorOption('mediaTitleText', 'لون أسماء الأفلام والمسلسلات'),
+            const SizedBox(height: 8),
+            _cardColorOption('channelTitleBackground', 'خلفية أسماء القنوات'),
+            const SizedBox(height: 8),
+            _cardColorOption('channelTitleText', 'لون أسماء القنوات'),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: themeSaving ? null : saveThemePalette,
+              icon: const Icon(Icons.save),
+              label: Text(themeSaving ? 'جارٍ الحفظ...' : 'حفظ ألوان البطاقات'),
+              style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: AppTheme.text),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget themePaletteSection() {
     final sections = <String, String>{'global': 'الألوان العامة', ...AppTheme.sectionLabels};
     final prefix = selectedThemeSection == 'global' ? '' : '${selectedThemeSection}_';
@@ -948,6 +1015,7 @@ class _AdminPageState extends State<AdminPage> {
             ),
           ),
         ),
+        _contentCardColorsSection(),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           child: Text(

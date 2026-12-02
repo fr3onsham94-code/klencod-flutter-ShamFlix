@@ -16,6 +16,12 @@ class AppTheme {
     'badge': '#E50914',
     'packageBorder': '#555555',
 
+    // ألوان مستقلة لشريط أسماء بطاقات المحتوى.
+    'mediaTitleBackground': '#191919',
+    'mediaTitleText': '#FFFFFF',
+    'channelTitleBackground': '#191919',
+    'channelTitleText': '#FFFFFF',
+
     // ألوان مستقلة لكل قسم: خلفية، أساسي، بطاقات، نص، نص ثانوي، أزرار.
     'home_background': '#090909',
     'home_primary': '#E50914',
