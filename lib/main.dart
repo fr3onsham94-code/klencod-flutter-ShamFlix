@@ -593,6 +593,15 @@ class _HomePageState extends State<HomePage> {
   int selectedTab = 0;
   int selectedCategory = 0;
 
+  Color get bg => AppTheme.sectionColor('home', 'background');
+  Color get gold => AppTheme.sectionColor('home', 'primary');
+  Color get panel => AppTheme.sectionColor('home', 'panel');
+  Color get homeText => AppTheme.sectionColor('home', 'text');
+  Color get homeSecondaryText => AppTheme.sectionColor('home', 'secondaryText');
+  Color get homeButton => AppTheme.sectionColor('home', 'button');
+  Color get homeBorder => AppTheme.sectionColor('home', 'border');
+  Color get homeBadge => AppTheme.sectionColor('home', 'badge');
+
   // إعداد إظهار أو إخفاء شارة التصنيف
   bool showCategoryBadge = true;
 
@@ -618,6 +627,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    AppTheme.revision.addListener(_onThemeChanged);
     loadData();
     recentHistory = ShamFlixLocalStore.getHistory();
     loadCategoryBadgeSetting();
@@ -648,6 +658,10 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  void _onThemeChanged() {
+    if (mounted) setState(() {});
+  }
+
   void onAuthChanged() {
     if (mounted) setState(() {});
   }
@@ -665,6 +679,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    AppTheme.revision.removeListener(_onThemeChanged);
     authRefreshNotifier.removeListener(onAuthChanged);
     localProfileRefreshNotifier.removeListener(onProfileChanged);
     channelRefreshNotifier.removeListener(onChannelsChanged);
@@ -752,7 +767,7 @@ class _HomePageState extends State<HomePage> {
           Text(
             title,
             style: TextStyle(
-              color: AppTheme.text,
+              color: homeText,
               fontSize: 18,
               fontWeight: FontWeight.bold,
             ),
@@ -848,7 +863,7 @@ class _HomePageState extends State<HomePage> {
                           child: Text(
                             category,
                             style: TextStyle(
-                              color: AppTheme.text,
+                              color: homeText,
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                             ),
@@ -911,7 +926,7 @@ class _HomePageState extends State<HomePage> {
                 return Center(
                   child: Text(
                     'تعذر تحميل البيانات',
-                    style: TextStyle(color: AppTheme.secondaryText),
+                    style: TextStyle(color: homeSecondaryText),
                   ),
                 );
               }
@@ -928,7 +943,7 @@ class _HomePageState extends State<HomePage> {
                 return Center(
                   child: Text(
                     'لا يوجد محتوى منشور حالياً',
-                    style: TextStyle(color: AppTheme.secondaryText),
+                    style: TextStyle(color: homeSecondaryText),
                   ),
                 );
               }
@@ -973,7 +988,7 @@ class _HomePageState extends State<HomePage> {
               child: snapshot.connectionState == ConnectionState.waiting
                   ? Center(child: CircularProgressIndicator(color: gold))
                   : records.isEmpty
-                      ? Center(child: Text(appText('لا توجد قنوات تمت مشاهدتها بعد', 'No channels watched yet', 'Henüz kanal izlenmedi'), style: TextStyle(color: AppTheme.secondaryText)))
+                      ? Center(child: Text(appText('لا توجد قنوات تمت مشاهدتها بعد', 'No channels watched yet', 'Henüz kanal izlenmedi'), style: TextStyle(color: homeSecondaryText)))
                       : ListView.builder(
                           scrollDirection: Axis.horizontal,
                           reverse: true,
@@ -1006,7 +1021,7 @@ class _HomePageState extends State<HomePage> {
                                   const SizedBox(width: 8),
                                   Expanded(child: Text(valueOf(record['title'], appText('قناة', 'Channel', 'Kanal')), maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold))),
+                                    style: TextStyle(color: homeText, fontWeight: FontWeight.bold))),
                                 ]),
                               ),
                             );
@@ -1043,7 +1058,7 @@ class _HomePageState extends State<HomePage> {
                           Container(color: panel, child: Icon(Icons.play_circle, color: gold, size: 42))))),
                     const SizedBox(height: 7),
                     Text(valueOf(record['title'], appText('محتوى', 'Content', 'İçerik')), maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold)),
+                      style: TextStyle(color: homeText, fontWeight: FontWeight.bold)),
                     Text('متابعة من ${formatWatchPosition(record['position'])}', style: TextStyle(color: gold, fontSize: 11)),
                   ]),
                 ),
@@ -1076,7 +1091,7 @@ class _HomePageState extends State<HomePage> {
             child: Center(
               child: Text(
                 appText('لا يوجد محتوى مضاف حديثاً', 'No recent additions', 'Yeni eklenen içerik yok'),
-                style: TextStyle(color: AppTheme.secondaryText),
+                style: TextStyle(color: homeSecondaryText),
               ),
             ),
           );
@@ -1142,7 +1157,7 @@ class _HomePageState extends State<HomePage> {
                             isSeries
                                 ? appText('مسلسل جديد', 'NEW SERIES', 'YENİ DİZİ')
                                 : appText('فيلم جديد', 'NEW MOVIE', 'YENİ FİLM'),
-                            style: TextStyle(color: AppTheme.text, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1),
+                            style: TextStyle(color: homeText, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1),
                           ),
                         ),
                       ),
@@ -1162,7 +1177,7 @@ class _HomePageState extends State<HomePage> {
                               title,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: AppTheme.text, fontSize: 27, fontWeight: FontWeight.w900, height: 1.1),
+                              style: TextStyle(color: homeText, fontSize: 27, fontWeight: FontWeight.w900, height: 1.1),
                             ),
                             const SizedBox(height: 14),
                             Row(
@@ -1171,7 +1186,7 @@ class _HomePageState extends State<HomePage> {
                                   onPressed: () => openDetails(featured, isSeries: isSeries),
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: gold,
-                                    foregroundColor: AppTheme.text,
+                                    foregroundColor: homeText,
                                     padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
                                   ),
@@ -1182,8 +1197,8 @@ class _HomePageState extends State<HomePage> {
                                 OutlinedButton.icon(
                                   onPressed: () => openDetails(featured, isSeries: isSeries),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppTheme.text,
-                                    side: BorderSide(color: AppTheme.secondaryText),
+                                    foregroundColor: homeText,
+                                    side: BorderSide(color: homeSecondaryText),
                                     padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
                                   ),
@@ -1242,7 +1257,7 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Text(
                   'SHAM',
-                  style: TextStyle(color: AppTheme.text, fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: 1),
+                  style: TextStyle(color: homeText, fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: 1),
                 ),
                 Text(
                   'FLIX',
@@ -1253,12 +1268,12 @@ class _HomePageState extends State<HomePage> {
                   onPressed: () {
                     showSearch(context: context, delegate: ShamFlixSearch());
                   },
-                  icon: Icon(Icons.search, color: AppTheme.text),
+                  icon: Icon(Icons.search, color: homeText),
                 ),
                 IconButton(
                   tooltip: appText('الإشعارات', 'Notifications', 'Bildirimler'),
                   onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShamFlixNotificationsPage())),
-                  icon: Icon(Icons.notifications_none, color: AppTheme.text),
+                  icon: Icon(Icons.notifications_none, color: homeText),
                 ),
               ],
             ),
@@ -1315,13 +1330,13 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         bottomNavigationBar: NavigationBar(
-          backgroundColor: const Color(0xFF151515),
-          indicatorColor: const Color(0x33E50914),
+          backgroundColor: panel,
+          indicatorColor: gold.withOpacity(0.20),
           height: 62,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>((states) {
             return TextStyle(
-              color: states.contains(WidgetState.selected) ? AppTheme.text : AppTheme.secondaryText,
+              color: states.contains(WidgetState.selected) ? homeText : homeSecondaryText,
               fontSize: states.contains(WidgetState.selected) ? 10 : 9,
               fontWeight: states.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.normal,
             );
@@ -1334,24 +1349,24 @@ class _HomePageState extends State<HomePage> {
           },
           destinations: [
             NavigationDestination(
-              icon: Icon(Icons.home_outlined, color: AppTheme.secondaryText, size: 19),
+              icon: Icon(Icons.home_outlined, color: homeSecondaryText, size: 19),
               selectedIcon: Icon(Icons.home, color: gold, size: 19),
               label: appText('الرئيسية', 'Home', 'Ana Sayfa'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.movie_outlined, color: AppTheme.secondaryText, size: 19),
+              icon: Icon(Icons.movie_outlined, color: homeSecondaryText, size: 19),
               label: appText('الأفلام', 'Movies', 'Filmler'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.video_library_outlined, color: AppTheme.secondaryText, size: 19),
+              icon: Icon(Icons.video_library_outlined, color: homeSecondaryText, size: 19),
               label: appText('المسلسلات', 'Series', 'Diziler'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.live_tv_outlined, color: AppTheme.secondaryText, size: 19),
+              icon: Icon(Icons.live_tv_outlined, color: homeSecondaryText, size: 19),
               label: appText('مباشر', 'Live TV', 'Canlı TV'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.person_outline, color: AppTheme.secondaryText, size: 19),
+              icon: Icon(Icons.person_outline, color: homeSecondaryText, size: 19),
               selectedIcon: Icon(Icons.person, color: gold, size: 19),
               label: appText('حسابي', 'My Account', 'Hesabım'),
             ),
@@ -2417,6 +2432,14 @@ class AppSettingsPage extends StatefulWidget {
 
 class _AppSettingsPageState extends State<AppSettingsPage> {
   bool loading = true, wifiOnly = false, forceLandscape = false, busy = false;
+
+  Color get bg => AppTheme.sectionColor('settings', 'background');
+  Color get gold => AppTheme.sectionColor('settings', 'primary');
+  Color get panel => AppTheme.sectionColor('settings', 'panel');
+  Color get settingsText => AppTheme.sectionColor('settings', 'text');
+  Color get settingsSecondaryText => AppTheme.sectionColor('settings', 'secondaryText');
+  Color get settingsButton => AppTheme.sectionColor('settings', 'button');
+  Color get settingsBorder => AppTheme.sectionColor('settings', 'border');
   bool swipeSidebarEnabled = true;
   String language = 'ar';
   double sidebarWidth = 110;
@@ -2427,7 +2450,21 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
   double packageItemHeight = 38;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    AppTheme.revision.addListener(_onThemeChanged);
+    _load();
+  }
+
+  void _onThemeChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    AppTheme.revision.removeListener(_onThemeChanged);
+    super.dispose();
+  }
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -2508,7 +2545,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
       builder: (context) => AlertDialog(
         backgroundColor: panel,
         title: Text('مسح سجل المشاهدة بالكامل؟', style: TextStyle(color: gold)),
-        content: Text('سيتم حذف سجل المشاهدة من هذا الجهاز والحساب السحابي.', style: TextStyle(color: Colors.white70)),
+        content: Text('سيتم حذف سجل المشاهدة من هذا الجهاز والحساب السحابي.', style: TextStyle(color: settingsSecondaryText)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
           TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('مسح السجل', style: TextStyle(color: Colors.redAccent))),
@@ -2623,20 +2660,20 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('الإصدار الحالي: ${packageInfo.version}', style: TextStyle(color: Colors.white70)),
-              Text('الإصدار الجديد: $latest', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              Text('الإصدار الحالي: ${packageInfo.version}', style: TextStyle(color: settingsSecondaryText)),
+              Text('الإصدار الجديد: $latest', style: TextStyle(color: settingsText, fontWeight: FontWeight.bold)),
               if ((value['release_notes']?.toString() ?? '').trim().isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text('ما الجديد؟', style: TextStyle(color: gold, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 5),
-                Text(value['release_notes'].toString(), style: TextStyle(color: Colors.white70)),
+                Text(value['release_notes'].toString(), style: TextStyle(color: settingsSecondaryText)),
               ],
             ],
           )),
           actions: [
             TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('لاحقاً')),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.white),
+              style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: settingsText),
               onPressed: () {
                 installAfterDialog = true;
                 Navigator.pop(dialogContext);
@@ -2670,7 +2707,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            Expanded(child: Text(title, style: TextStyle(color: Colors.white70, fontSize: 12))),
+            Expanded(child: Text(title, style: TextStyle(color: settingsSecondaryText, fontSize: 12))),
             Text('${value.round()}$unit', style: TextStyle(color: gold, fontWeight: FontWeight.bold)),
           ]),
           Slider(
@@ -2679,7 +2716,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
             max: max,
             divisions: (max - min).round(),
             activeColor: gold,
-            inactiveColor: Colors.white24,
+            inactiveColor: settingsText24,
             onChanged: onChanged,
           ),
         ],
@@ -2691,8 +2728,8 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     color: panel,
     child: ListTile(
       leading: Icon(icon, color: gold),
-      title: Text(title, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-      subtitle: Text(subtitle, style: TextStyle(color: Colors.white70, fontSize: 12)),
+      title: Text(title, style: TextStyle(color: settingsText, fontWeight: FontWeight.w600)),
+      subtitle: Text(subtitle, style: TextStyle(color: settingsSecondaryText, fontSize: 12)),
       trailing: Icon(Icons.chevron_left, color: gold),
       onTap: busy ? null : onTap,
     ),
@@ -2717,10 +2754,10 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
               child: Row(children: [
                 Icon(Icons.language, color: gold),
                 const SizedBox(width: 12),
-                Expanded(child: Text(appText('لغة التطبيق', 'App Language', 'Uygulama Dili'), style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600))),
+                Expanded(child: Text(appText('لغة التطبيق', 'App Language', 'Uygulama Dili'), style: TextStyle(color: settingsText, fontWeight: FontWeight.w600))),
                 DropdownButton<String>(
                   value: language, dropdownColor: panel, underline: const SizedBox.shrink(),
-                  style: TextStyle(color: Colors.white),
+                  style: TextStyle(color: settingsText),
                   items: const [
                     DropdownMenuItem(value: 'ar', child: Text('العربية')),
                     DropdownMenuItem(value: 'en', child: Text('English')),
@@ -2737,8 +2774,8 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
               value: swipeSidebarEnabled,
               activeColor: gold,
               secondary: Icon(Icons.swipe, color: gold),
-              title: Text(appText('فتح وإغلاق قائمة الباقات بالسحب', 'Swipe to open/close package menu', 'Paket menüsünü kaydırarak aç/kapat'), style: TextStyle(color: Colors.white)),
-              subtitle: Text(appText('اسحب يميناً أو يساراً لإظهار القائمة الجانبية أو إخفائها في الأفلام والمسلسلات والبث المباشر', 'Swipe horizontally to show or hide the package sidebar in Movies, Series and Live TV', 'Film, Dizi ve Canlı TV sayfalarında paket kenar çubuğunu yatay kaydırarak açıp kapatın'), style: TextStyle(color: Colors.white70, fontSize: 12)),
+              title: Text(appText('فتح وإغلاق قائمة الباقات بالسحب', 'Swipe to open/close package menu', 'Paket menüsünü kaydırarak aç/kapat'), style: TextStyle(color: settingsText)),
+              subtitle: Text(appText('اسحب يميناً أو يساراً لإظهار القائمة الجانبية أو إخفائها في الأفلام والمسلسلات والبث المباشر', 'Swipe horizontally to show or hide the package sidebar in Movies, Series and Live TV', 'Film, Dizi ve Canlı TV sayfalarında paket kenar çubuğunu yatay kaydırarak açıp kapatın'), style: TextStyle(color: settingsSecondaryText, fontSize: 12)),
               onChanged: _setSwipeSidebar,
             ),
           ),
@@ -2746,8 +2783,8 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
             color: panel,
             child: SwitchListTile(
               value: wifiOnly, activeColor: gold, secondary: Icon(Icons.wifi, color: gold),
-              title: Text(appText('التشغيل عبر Wi-Fi فقط', 'Wi-Fi Only Playback', 'Yalnızca Wi-Fi ile oynat'), style: TextStyle(color: Colors.white)),
-              subtitle: Text(appText('منع تشغيل الفيديو باستخدام بيانات الهاتف', 'Prevent video playback over mobile data', 'Mobil veriyle video oynatımını engelle'), style: TextStyle(color: Colors.white70, fontSize: 12)),
+              title: Text(appText('التشغيل عبر Wi-Fi فقط', 'Wi-Fi Only Playback', 'Yalnızca Wi-Fi ile oynat'), style: TextStyle(color: settingsText)),
+              subtitle: Text(appText('منع تشغيل الفيديو باستخدام بيانات الهاتف', 'Prevent video playback over mobile data', 'Mobil veriyle video oynatımını engelle'), style: TextStyle(color: settingsSecondaryText, fontSize: 12)),
               onChanged: _setWifiOnly,
             ),
           ),
@@ -2757,8 +2794,8 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
               value: forceLandscape,
               activeColor: gold,
               secondary: Icon(Icons.screen_rotation, color: gold),
-              title: Text(appText('تشغيل التطبيق بالوضع العرضي فقط', 'Landscape Mode Only', 'Yalnızca Yatay Mod'), style: TextStyle(color: Colors.white)),
-              subtitle: Text(appText('قفل التطبيق على الوضع الأفقي ومنع العرض الطولي', 'Lock the entire app to landscape and prevent portrait mode', 'Uygulamayı yatay modda kilitle ve dikey modu engelle'), style: TextStyle(color: Colors.white70, fontSize: 12)),
+              title: Text(appText('تشغيل التطبيق بالوضع العرضي فقط', 'Landscape Mode Only', 'Yalnızca Yatay Mod'), style: TextStyle(color: settingsText)),
+              subtitle: Text(appText('قفل التطبيق على الوضع الأفقي ومنع العرض الطولي', 'Lock the entire app to landscape and prevent portrait mode', 'Uygulamayı yatay modda kilitle ve dikey modu engelle'), style: TextStyle(color: settingsSecondaryText, fontSize: 12)),
               onChanged: _setForceLandscape,
             ),
           ),
