@@ -301,7 +301,7 @@ class ShamFlixBackgroundImportService {
     }
     final packages = (job['package_ids'] as List? ?? []).map((v) => v.toString()).toList();
     final categories = (job['categories'] as List? ?? []).map((v) => v.toString()).toList();
-    final rows = await AuthService.client.from(table).select('id,title,title_en,original_title,release_year');
+    final rows = await AuthService.client.from(table).select('id,title,release_year');
     final known = rows.map((v) => Map<String, dynamic>.from(v)).toList();
     final blockedRows = await AuthService.client
         .from('blocked_content_titles')
@@ -332,13 +332,10 @@ class ShamFlixBackgroundImportService {
         }
         final year = int.tryParse(item['release_year']?.toString() ?? '');
         final duplicate = known.any((record) {
-          final titleVariants = [
-            record['title'], record['title_en'], record['original_title'],
-          ].map((value) => value?.toString().trim() ?? '')
-              .where((value) => value.isNotEmpty);
-          final score = titleVariants.isEmpty ? 0.0 : titleVariants
-              .map((value) => _titleSimilarity(title, value))
-              .reduce((a, b) => a > b ? a : b);
+          final existingTitle = record['title']?.toString().trim() ?? '';
+          final score = existingTitle.isEmpty
+              ? 0.0
+              : _titleSimilarity(title, existingTitle);
           final oldYear = record['release_year']?.toString() ?? '';
           final newYear = year?.toString() ?? '';
           final yearsCompatible = oldYear.isEmpty || newYear.isEmpty || oldYear == newYear;
