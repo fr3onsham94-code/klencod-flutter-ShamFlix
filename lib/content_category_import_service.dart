@@ -26,18 +26,29 @@ class ContentCategoryImportService {
     final candidates = <String, Map<String, dynamic>>{};
     var scanIncomplete = false;
 
-    for (var page = 0; page < pageLimit && candidates.length < itemLimit; page++) {
-      if (!visitedPages.add(current.toString())) break;
+    final isAkwamPaginatedSection =
+        (current.host.toLowerCase() == 'akwam.ss' ||
+            current.host.toLowerCase().endsWith('.akwam.ss')) &&
+        RegExp(r'^/(movies|series)/?$').hasMatch(current.path);
+
+    final sectionUri = current;
+    for (var page = 1; page <= pageLimit && candidates.length < itemLimit; page++) {
+      final pageUri = isAkwamPaginatedSection
+          ? sectionUri.replace(queryParameters: {
+              ...sectionUri.queryParameters,
+              'page': '$page',
+            })
+          : current;
+      if (!visitedPages.add(pageUri.toString())) break;
       String html;
       try {
-        html = await _fetchWithRetry(current);
+        html = await _fetchWithRetry(pageUri);
       } catch (_) {
-        // Keep results already found if a later pagination page is temporarily unavailable.
         if (candidates.isEmpty) rethrow;
         scanIncomplete = true;
         break;
       }
-      if (ContentPageImportService.isRejectedContentHtml(current.toString(), html)) {
+      if (ContentPageImportService.isRejectedContentHtml(pageUri.toString(), html)) {
         if (candidates.isEmpty) {
           throw const ContentPageNotImportableException(
             'الموقع أعاد صفحة تسجيل الدخول أو الصفحة الرئيسية بدلاً من صفحة القسم.',
@@ -46,11 +57,12 @@ class ContentCategoryImportService {
         scanIncomplete = true;
         break;
       }
-      for (final candidate in _extractCards(html, current, itemLimit)) {
+      for (final candidate in _extractCards(html, pageUri, itemLimit)) {
         candidates.putIfAbsent(candidate['page_url'] as String, () => candidate);
         if (candidates.length >= itemLimit) break;
       }
-      final next = _findNextPage(html, current);
+      if (isAkwamPaginatedSection) continue;
+      final next = _findNextPage(html, pageUri);
       if (next == null || visitedPages.contains(next.toString())) break;
       current = next;
     }

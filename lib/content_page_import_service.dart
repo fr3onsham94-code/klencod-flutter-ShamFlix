@@ -22,14 +22,63 @@ class ContentPageImportService {
   static const int _maxHtmlBytes = 2 * 1024 * 1024;
   static const int _maxRedirects = 4;
 
-  /// Rejects login/account routes and generic home pages before they can be
-  /// mistaken for a movie or series. The title check also catches sites that
-  /// redirect a detail URL to their login page without changing the URL.
-  /// Login and homepage URLs are no longer blocked for any website.
-  /// The importer will attempt to read the supplied page and its metadata.
-  static bool isRejectedContentPage(String rawUrl, {String? title}) => false;
+  /// Rejects authentication routes and generic landing pages. Also checks
+  /// the returned title because some sites serve a login/home page at a
+  /// movie URL without changing the address.
+  static bool isRejectedContentPage(String rawUrl, {String? title}) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || uri.host.isEmpty) return true;
 
-  static bool isRejectedContentHtml(String rawUrl, String html) => false;
+    final path = uri.path.toLowerCase();
+    final segments = path.split('/').where((part) => part.isNotEmpty).toList();
+    const blockedRoutes = {
+      'login', 'signin', 'sign-in', 'log-in', 'auth', 'account',
+      'register', 'signup', 'sign-up', 'user', 'users',
+    };
+    if (segments.any(blockedRoutes.contains)) return true;
+    if (segments.isEmpty ||
+        (segments.length == 1 &&
+            const {'home', 'homepage', 'index', 'default'}.contains(segments.first))) {
+      return true;
+    }
+
+    final normalizedTitle = (title ?? '')
+        .toLowerCase()
+        .replaceAll(RegExp(r'[|ـ_]+'), ' ')
+        .replaceAll(RegExp(r'\\s+'), ' ')
+        .trim();
+    if (normalizedTitle.isEmpty) return false;
+
+    const loginMarkers = [
+      'تسجيل الدخول', 'تسجيل دخول', 'دخول إلى الحساب',
+      'login', 'sign in', 'signin', 'log in',
+    ];
+    if (loginMarkers.any(normalizedTitle.contains)) return true;
+
+    const homeMarkers = [
+      'الصفحة الرئيسية', 'الرئيسية', 'أحدث الأفلام والمسلسلات',
+      'latest movies and series', 'home page', 'homepage',
+    ];
+    final looksLikeHome = homeMarkers.any(normalizedTitle.contains);
+    if (looksLikeHome) return true;
+
+    // Akwam's SEO landing title can appear on arbitrary detail paths.
+    if (_isAkwamHost(uri.host) &&
+        normalizedTitle.contains('أكوام') &&
+        (normalizedTitle.contains('أحدث الأفلام') ||
+         normalizedTitle.contains('أحدث المسلسلات'))) {
+      return true;
+    }
+    return false;
+  }
+
+  static bool isRejectedContentHtml(String rawUrl, String html) {
+    final title = RegExp(
+      r'<title\b[^>]*>([\s\S]*?)</title>',
+      caseSensitive: false,
+    ).firstMatch(html)?.group(1)?.replaceAll(RegExp(r'<[^>]*>'), ' ').trim();
+    return isRejectedContentPage(rawUrl, title: title);
+  }
 
   static bool _isAkwamHost(String host) {
     final value = host.toLowerCase();
