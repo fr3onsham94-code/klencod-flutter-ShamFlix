@@ -72,6 +72,29 @@ class AppTheme {
     'settings_border': '#333333',
     'settings_badge': '#E50914',
     'settings_packageBorder': '#555555',
+    'settings_packageBorder': '#555555',
+
+    // ألوان مستقلة للشريط السفلي.
+    'bottomNavigation_background': '#191919',
+    'bottomNavigation_primary': '#E50914',
+    'bottomNavigation_panel': '#191919',
+    'bottomNavigation_text': '#FFFFFF',
+    'bottomNavigation_secondaryText': '#B3B3B3',
+    'bottomNavigation_button': '#E50914',
+    'bottomNavigation_border': '#333333',
+    'bottomNavigation_badge': '#E50914',
+    'bottomNavigation_packageBorder': '#555555',
+
+    // ألوان مستقلة للقائمة الجانبية المنسدلة للباقات.
+    'packageMenu_background': '#090909',
+    'packageMenu_primary': '#E50914',
+    'packageMenu_panel': '#191919',
+    'packageMenu_text': '#FFFFFF',
+    'packageMenu_secondaryText': '#B3B3B3',
+    'packageMenu_button': '#E50914',
+    'packageMenu_border': '#333333',
+    'packageMenu_badge': '#E50914',
+    'packageMenu_packageBorder': '#555555',
   };
 
   static const Map<String, String> sectionLabels = {
@@ -80,6 +103,8 @@ class AppTheme {
     'series': 'المسلسلات',
     'live': 'البث المباشر',
     'settings': 'الإعدادات',
+    'bottomNavigation': 'الشريط السفلي',
+    'packageMenu': 'القائمة المنسدلة للباقات',
   };
 
   static const Map<String, String> colorLabels = {
