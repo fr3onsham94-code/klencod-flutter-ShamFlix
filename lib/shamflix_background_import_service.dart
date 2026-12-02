@@ -142,7 +142,7 @@ class ShamFlixBackgroundImportService {
       await Workmanager().registerOneOffTask(
         _workName, _taskName,
         inputData: {'job_id': job['id']},
-        existingWorkPolicy: ExistingWorkPolicy.append,
+        existingWorkPolicy: ExistingWorkPolicy.update,
         constraints: Constraints(networkType: NetworkType.connected),
         foregroundServiceConfig: ForegroundServiceConfig(
           notificationTitle: 'ShamFlix',
