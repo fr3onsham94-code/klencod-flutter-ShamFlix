@@ -40,6 +40,25 @@ class AdminPage extends StatefulWidget {
 }
 
 class _AdminPageState extends State<AdminPage> {
+  // تستخدم لوحة الإدارة ألوان قسم الرئيسية أو الإعدادات بحسب الصفحة المفتوحة،
+  // وتبقى بقية أقسام الإدارة على لوحة الألوان العامة.
+  String get _adminThemeSection =>
+      currentSection == 'home' || currentSection == 'settings'
+          ? currentSection
+          : 'global';
+
+  Color _adminSectionColor(String role) => _adminThemeSection == 'global'
+      ? AppTheme.color(role)
+      : AppTheme.sectionColor(_adminThemeSection, role);
+
+  Color get adminBg => _adminSectionColor('background');
+  Color get adminGold => _adminSectionColor('primary');
+  Color get adminPanel => _adminSectionColor('panel');
+  Color get adminText => _adminSectionColor('text');
+  Color get adminSecondaryText => _adminSectionColor('secondaryText');
+  Color get adminButton => _adminSectionColor('button');
+  Color get adminBorder => _adminSectionColor('border');
+  Color get adminBadge => _adminSectionColor('badge');
   List<Map<String, dynamic>> movies = [];
   List<Map<String, dynamic>> series = [];
   List<Map<String, dynamic>> channels = [];
@@ -134,6 +153,7 @@ class _AdminPageState extends State<AdminPage> {
   @override
   void initState() {
     super.initState();
+    AppTheme.revision.addListener(_onThemeChanged);
     loadCategoryBadgeSetting();
     loadCatalogGridColumnsSetting();
     loadAppLinksAndUpdateSettings();
@@ -141,8 +161,13 @@ class _AdminPageState extends State<AdminPage> {
     _loadAdminSidebarSettings();
   }
 
+  void _onThemeChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    AppTheme.revision.removeListener(_onThemeChanged);
     _presenceTimer?.cancel();
     searchController.dispose();
     inviteLinkController.dispose();
@@ -261,7 +286,7 @@ class _AdminPageState extends State<AdminPage> {
     }
     if (blockedTitles.isEmpty) {
       return Center(
-        child: Text('قائمة الحظر فارغة', style: TextStyle(color: AppTheme.secondaryText)),
+        child: Text('قائمة الحظر فارغة', style: TextStyle(color: adminSecondaryText)),
       );
     }
     return RefreshIndicator(
@@ -278,7 +303,7 @@ class _AdminPageState extends State<AdminPage> {
             margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: ListTile(
               leading: Icon(isSeries ? Icons.live_tv_outlined : Icons.movie_outlined, color: adminGold),
-              title: Text(item['title']?.toString() ?? '', style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold)),
+              title: Text(item['title']?.toString() ?? '', style: TextStyle(color: adminText, fontWeight: FontWeight.bold)),
               subtitle: Text(isSeries ? 'مسلسل محظور' : 'فيلم محظور', style: TextStyle(color: AppTheme.secondaryText)),
               trailing: TextButton(
                 onPressed: () => _unblockContentTitle(item),
