@@ -211,8 +211,8 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> startBackgroundImport() async {
-    if (scanning || importing || _backgroundImportRunning) {
-      message('لا يمكن بدء استيراد جديد قبل انتهاء العملية الحالية.', true);
+    if (scanning || importing) {
+      message('انتظر انتهاء فحص الرابط الحالي قبل إرسال أمر الاستيراد.', true);
       return;
     }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
@@ -263,8 +263,8 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> scan() async {
-    if (importing || _backgroundImportRunning) {
-      message('لا يمكن إضافة جلب أثناء الاستيراد. انتظر حتى ينتهي الاستيراد الحالي.', true);
+    if (importing) {
+      message('انتظر انتهاء عملية الاستيراد المباشر قبل فحص رابط جديد.', true);
       return;
     }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
@@ -289,13 +289,13 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> _drainScanQueue() async {
-    if (_drainingScanQueue || importing || _backgroundImportRunning) return;
+    if (_drainingScanQueue || importing) return;
     _drainingScanQueue = true;
     try {
       await _waitForAutomaticMonitoring();
       if (!mounted || _scanQueue.isEmpty) return;
       await _setManualScanLease(true);
-      while (mounted && _scanQueue.isNotEmpty && !importing && !_backgroundImportRunning) {
+      while (mounted && _scanQueue.isNotEmpty && !importing) {
         final request = _scanQueue.removeAt(0);
         final requestUrl = request['url'].toString();
         final requestPages = request['pages'] as int;
@@ -1046,7 +1046,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
                   ),
               ],
               OutlinedButton.icon(
-                onPressed: importing || _backgroundImportRunning ? null : scan,
+                onPressed: importing ? null : scan,
                 icon: scanning ? const Icon(Icons.playlist_add)
                     : const Icon(Icons.travel_explore),
                 label: Text(scanning
@@ -1120,9 +1120,9 @@ class _ContentImportPageState extends State<ContentImportPage> {
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: scanning || importing || _backgroundImportRunning || selected.isEmpty ? null : startBackgroundImport,
+              onPressed: scanning || importing || selected.isEmpty ? null : startBackgroundImport,
               icon: const Icon(Icons.downloading_outlined),
-              label: const Text('استيراد بالخلفية'),
+              label: const Text('إرسال مهمة استيراد للخلفية'),
             ),
             if (backgroundJob != null)
               Card(
