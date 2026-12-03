@@ -113,7 +113,8 @@ function safeStreamUrl(raw: string, allowExtensionless = false): string | null {
         /^f[cd][0-9a-f]{2}:/i.test(ipHost) || /^fe80:/i.test(ipHost) ||
         /^::ffff:(127|10|192\.168|169\.254)\./i.test(ipHost)) return null;
     if (/youtube\.com|youtu\.be|twitch\.tv|facebook\.com|instagram\.com/i.test(host)) return null;
-    if (!/\.m3u8?(?:$|\?)|\.mpd(?:$|\?)|\.ts(?:$|\?)/i.test(u.pathname + u.search)) return null;
+    if (!allowExtensionless && !/\.m3u8?(?:$|\?)|\.mpd(?:$|\?)|\.ts(?:$|\?)/i.test(u.pathname + u.search)) return null;
+    if (allowExtensionless && /\.(?:html?|json|xml|jpe?g|png|webp|gif|svg|css|js)$/i.test(u.pathname)) return null;
     u.hash = "";
     return u.toString();
   } catch { return null; }
