@@ -19,6 +19,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: shamflix-release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -103,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          VERSION="$(sed -n "s/^version: *//p" pubspec.yaml | tr -d "'\\\"")"
+          VERSION="$(sed -n 's/^version: *//p' pubspec.yaml | tr -d '[:space:]')"
           VERSION_NAME="${VERSION%%+*}"
           BUILD_NUMBER="${VERSION##*+}"
           if [ -z "$VERSION_NAME" ] || [ -z "$BUILD_NUMBER" ] || [ "$VERSION_NAME" = "$BUILD_NUMBER" ]; then
