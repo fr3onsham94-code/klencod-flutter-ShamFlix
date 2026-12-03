@@ -5054,6 +5054,9 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   late int _currentChannelIndex;
   String _currentChannelTitle = '';
   bool _channelListVisible = false;
+  double _channelListWidth = 300;
+  double _channelListHeightFactor = 0.88;
+  double _channelListFontSize = 14;
   final Set<int> _failedServers = <int>{};
   bool _failoverInProgress = false;
   bool _sourceRefreshAttempted = false;
@@ -5099,7 +5102,29 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     _positionSubscription = player.stream.position.listen(_saveProgressAtPosition);
     _tracksSubscription = player.stream.tracks.listen(_handleDashTracks);
     unawaited(_loadPlaybackWelcome());
+    unawaited(_loadChannelListSettings());
     _open();
+  }
+
+  Future<void> _loadChannelListSettings() async {
+    try {
+      final row = await AuthService.client
+          .from('app_settings')
+          .select('setting_value')
+          .eq('setting_key', 'player_channel_list')
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
+      final value = row?['setting_value'];
+      if (value is Map && mounted) {
+        setState(() {
+          _channelListWidth = (double.tryParse(value['width']?.toString() ?? '') ?? 300).clamp(220, 420).toDouble();
+          _channelListHeightFactor = (double.tryParse(value['height_factor']?.toString() ?? '') ?? 0.88).clamp(0.55, 0.95).toDouble();
+          _channelListFontSize = (double.tryParse(value['font_size']?.toString() ?? '') ?? 14).clamp(11, 22).toDouble();
+        });
+      }
+    } catch (_) {
+      // Keep safe defaults if the shared settings cannot be loaded.
+    }
   }
 
   Future<void> _loadPlaybackWelcome() async {
@@ -6663,13 +6688,23 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
                                         if (widget.channelQueue.isNotEmpty)
                                           Padding(
                                             padding: const EdgeInsets.only(right: 6),
-                                            child: _controlButton(
-                                              icon: Icons.live_tv_rounded,
-                                              size: 22,
+                                            child: InkWell(
+                                              borderRadius: BorderRadius.circular(22),
                                               onTap: () {
                                                 setState(() => _channelListVisible = !_channelListVisible);
                                                 if (_channelListVisible) _showControls();
                                               },
+                                              child: Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    const Icon(Icons.video_library_rounded, color: Color(0xFFD6AC55), size: 22),
+                                                    const SizedBox(width: 6),
+                                                    const Text('القنوات', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+                                                  ],
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         if (_runtimeServers.length > 1)
@@ -6931,9 +6966,13 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
                       left: _channelListVisible && widget.channelQueue.isNotEmpty
                           ? 0
                           : -MediaQuery.sizeOf(context).width,
-                      top: 0,
-                      bottom: 0,
-                      width: MediaQuery.sizeOf(context).width.clamp(220.0, 320.0).toDouble(),
+                      top: _channelListVisible
+                          ? MediaQuery.sizeOf(context).height * (1 - _channelListHeightFactor) / 2
+                          : 0,
+                      bottom: _channelListVisible
+                          ? MediaQuery.sizeOf(context).height * (1 - _channelListHeightFactor) / 2
+                          : 0,
+                      width: _channelListWidth.clamp(220.0, MediaQuery.sizeOf(context).width * 0.92).toDouble(),
                       child: IgnorePointer(
                         ignoring: !_channelListVisible || widget.channelQueue.isEmpty,
                         child: Material(
@@ -7004,7 +7043,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
                                                     overflow: TextOverflow.ellipsis,
                                                     style: TextStyle(
                                                       color: active ? gold : Colors.white,
-                                                      fontSize: 14,
+                                                      fontSize: _channelListFontSize,
                                                       fontWeight: active ? FontWeight.bold : FontWeight.w500,
                                                     ),
                                                   ),
