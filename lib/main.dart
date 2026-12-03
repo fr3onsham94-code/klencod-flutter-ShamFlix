@@ -4726,12 +4726,6 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                                                     : GridView.builder(
                                                         physics: const AlwaysScrollableScrollPhysics(),
                                                         padding: const EdgeInsets.fromLTRB(8, 6, 8, 16),
-                                                color: livePrimary,
-                                                backgroundColor: livePanel,
-                                                onRefresh: _load,
-                                                child: GridView.builder(
-                                                  physics: const AlwaysScrollableScrollPhysics(),
-                                                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 16),
                                                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                                                           crossAxisCount: gridColumns,
                                                           crossAxisSpacing: 9,
@@ -4741,7 +4735,6 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                                                         itemCount: _filteredChannels.length,
                                                         itemBuilder: (context, index) => _channelTile(_filteredChannels[index]),
                                                       ),
-                                              ),
                               ),
                             ]),
                           ),
@@ -4867,6 +4860,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   late List<Map<String, dynamic>> _runtimeServers;
   late int _currentChannelIndex;
   String _currentChannelTitle = '';
+  bool _channelListVisible = false;
   final Set<int> _failedServers = <int>{};
   bool _failoverInProgress = false;
   bool _sourceRefreshAttempted = false;
@@ -5451,6 +5445,99 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       )));
     } catch (_) {
       if (mounted) setState(() { opening = false; controlsVisible = true; });
+    }
+  }
+
+  Future<void> _selectChannelInPlayer(int index) async {
+    if (index < 0 || index >= widget.channelQueue.length) return;
+    if (index == _currentChannelIndex) {
+      setState(() => _channelListVisible = false);
+      return;
+    }
+
+    final channel = widget.channelQueue[index];
+    final id = valueOf(channel['id']).trim();
+    if (id.isEmpty) return;
+
+    controlsTimer?.cancel();
+    setState(() {
+      _channelListVisible = false;
+      opening = true;
+      error = null;
+      controlsVisible = true;
+    });
+
+    try {
+      final loadedServers = await SupabaseService.getPlaybackServers(
+        contentType: 'channel',
+        contentId: id,
+      );
+      final servers = loadedServers
+          .map((server) => Map<String, dynamic>.from(server))
+          .toList();
+      var selectedIndex = servers.indexWhere((server) {
+        final candidate = valueOf(server['stream_url']).trim();
+        return candidate.isNotEmpty && StreamSourceDetector.isDirectMediaUrl(candidate);
+      });
+      var nextUrl = selectedIndex >= 0
+          ? valueOf(servers[selectedIndex]['stream_url']).trim()
+          : valueOf(channel['stream_url']).trim();
+
+      final parsed = Uri.tryParse(nextUrl);
+      if (nextUrl.isEmpty || parsed == null || !parsed.hasScheme ||
+          !StreamSourceDetector.isDirectMediaUrl(nextUrl)) {
+        throw StateError('رابط القناة غير متوفر أو غير قابل للتشغيل مباشرة');
+      }
+
+      _runtimeServers = servers;
+      if (selectedIndex < 0) {
+        _runtimeServers = [
+          {'server_name': 'البث المباشر', 'stream_url': nextUrl},
+        ];
+        selectedIndex = 0;
+      }
+      currentServerIndex = selectedIndex;
+      _currentChannelIndex = index;
+      _currentChannelTitle = valueOf(
+        channel['name'],
+        appText('قناة', 'Channel', 'Kanal'),
+      );
+      _failedServers.clear();
+      _sourceRefreshAttempted = false;
+      _serverHealthCheckedKeys.clear();
+      _currentPlaybackUrl = nextUrl;
+      _qualityMasterUrl = nextUrl;
+      _qualityMasterServerIndex = currentServerIndex;
+      _selectedQualityVariant = null;
+      _qualityVariants = const [];
+      _dashQualityTracks = const [];
+
+      await player.open(
+        Media(nextUrl, httpHeaders: _headersForServer(currentServerIndex)),
+      ).timeout(const Duration(seconds: 25));
+      if (!mounted) return;
+      await _savePreferredServer();
+      setState(() {
+        opening = false;
+        error = null;
+        controlsVisible = true;
+      });
+      _showControls();
+      unawaited(_loadHlsQualityVariants());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        opening = false;
+        error = null;
+        controlsVisible = true;
+        _channelListVisible = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذر تشغيل ${valueOf(channel['name'], 'القناة')}: $e'),
+          backgroundColor: Colors.red.shade800,
+        ),
+      );
     }
   }
 
@@ -6380,6 +6467,18 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
                                             ],
                                           ),
                                         ),
+                                        if (widget.channelQueue.isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: _controlButton(
+                                              icon: Icons.live_tv_rounded,
+                                              size: 22,
+                                              onTap: () {
+                                                setState(() => _channelListVisible = !_channelListVisible);
+                                                if (_channelListVisible) _showControls();
+                                              },
+                                            ),
+                                          ),
                                         if (_runtimeServers.length > 1)
                                           SizedBox(
                                             width: 150,
@@ -6626,6 +6725,117 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
                           ),
                         ),
                       ),
+                    if (_channelListVisible && widget.channelQueue.isNotEmpty)
+                      Positioned.fill(
+                        child: GestureDetector(
+                          onTap: () => setState(() => _channelListVisible = false),
+                          child: Container(color: Colors.black45),
+                        ),
+                      ),
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      left: _channelListVisible && widget.channelQueue.isNotEmpty
+                          ? 0
+                          : -MediaQuery.sizeOf(context).width,
+                      top: 0,
+                      bottom: 0,
+                      width: MediaQuery.sizeOf(context).width.clamp(220.0, 320.0).toDouble(),
+                      child: IgnorePointer(
+                        ignoring: !_channelListVisible || widget.channelQueue.isEmpty,
+                        child: Material(
+                          color: const Color(0xF20D0D0D),
+                          elevation: 18,
+                          child: SafeArea(
+                            child: Column(
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.live_tv_rounded, color: gold, size: 21),
+                                      const SizedBox(width: 9),
+                                      Expanded(
+                                        child: Text(
+                                          appText('قنوات الباقة', 'Package Channels', 'Paket Kanalları'),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: appText('إغلاق', 'Close', 'Kapat'),
+                                        onPressed: () => setState(() => _channelListVisible = false),
+                                        icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Divider(height: 1, color: gold.withOpacity(0.35)),
+                                Expanded(
+                                  child: ListView.separated(
+                                    padding: const EdgeInsets.symmetric(vertical: 8),
+                                    itemCount: widget.channelQueue.length,
+                                    separatorBuilder: (_, __) => const Divider(
+                                      height: 1,
+                                      indent: 14,
+                                      endIndent: 14,
+                                      color: Colors.white10,
+                                    ),
+                                    itemBuilder: (context, index) {
+                                      final channel = widget.channelQueue[index];
+                                      final active = index == _currentChannelIndex;
+                                      final channelName = valueOf(
+                                        channel['name'],
+                                        appText('قناة ${index + 1}', 'Channel ${index + 1}', 'Kanal ${index + 1}'),
+                                      );
+                                      return Material(
+                                        color: active ? gold.withOpacity(0.16) : Colors.transparent,
+                                        child: InkWell(
+                                          onTap: () => _selectChannelInPlayer(index),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                                            child: Row(
+                                              children: [
+                                                if (active)
+                                                  Icon(Icons.equalizer_rounded, color: gold, size: 19)
+                                                else
+                                                  const Icon(Icons.play_arrow_rounded, color: Colors.white54, size: 19),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Text(
+                                                    channelName,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      color: active ? gold : Colors.white,
+                                                      fontSize: 14,
+                                                      fontWeight: active ? FontWeight.bold : FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (active)
+                                                  Container(
+                                                    width: 6,
+                                                    height: 6,
+                                                    decoration: BoxDecoration(color: gold, shape: BoxShape.circle),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                     if (_welcomeVisible)
                       Positioned.fill(
                         child: Material(
