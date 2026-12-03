@@ -1513,7 +1513,10 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
   bool swipeSidebarEnabled = true;
   String? error;
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = '';
+  String? _selectedSearchCategory;
+  bool _searchFocused = false;
   String? selectedPackageId;
   int gridColumns = 5;
   double sidebarWidth = 110;
@@ -1536,6 +1539,9 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
     AppTheme.revision.addListener(_onThemeChanged);
     appSettingsRefreshNotifier.addListener(_onSidebarSettingsChanged);
     _loadSidebarSettings();
+    _searchFocusNode.addListener(() {
+      if (mounted) setState(() => _searchFocused = _searchFocusNode.hasFocus);
+    });
     _loadPackages();
   }
 
@@ -1568,6 +1574,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
     AppTheme.revision.removeListener(_onThemeChanged);
     appSettingsRefreshNotifier.removeListener(_onSidebarSettingsChanged);
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -1665,18 +1672,35 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
     if (mounted) setState(() => loading = false);
   }
 
+  List<String> get _availableSearchCategories {
+    final categories = <String>{};
+    for (final item in allCatalogItems) {
+      categories.addAll(valueOf(item['category'])
+          .split(RegExp(r'[,،|;؛]+'))
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty));
+    }
+    return categories.toList()..sort();
+  }
+
   List<Map<String, dynamic>> _filterCatalogItems(List<Map<String, dynamic>> items) {
     final q = _searchQuery.trim().toLowerCase();
-    if (q.isEmpty) return items;
     return items.where((item) {
+      final categoryText = valueOf(item['category']);
+      final matchesCategory = _selectedSearchCategory == null ||
+          categoryText.split(RegExp(r'[,،|;؛]+'))
+              .map((value) => value.trim())
+              .contains(_selectedSearchCategory);
       final text = [item['title'], item['title_en'], item['original_title'], item['category'], item['release_year']]
           .map((v) => v?.toString() ?? '').join(' ').toLowerCase();
-      return text.contains(q);
+      return matchesCategory && (q.isEmpty || text.contains(q));
     }).toList();
   }
 
   List<Map<String, dynamic>> get selectedItems {
-    if (_searchQuery.trim().isNotEmpty) return _filterCatalogItems(allCatalogItems);
+    if (_searchQuery.trim().isNotEmpty || _selectedSearchCategory != null) {
+      return _filterCatalogItems(allCatalogItems);
+    }
     return selectedPackageId == null ? [] : _filterCatalogItems(packageContents[selectedPackageId!] ?? []);
   }
 
@@ -2031,18 +2055,53 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             child: TextField(
               controller: _searchController,
+              focusNode: _searchFocusNode,
               textDirection: TextDirection.rtl,
               style: TextStyle(color: sectionText),
-              onChanged: (value) => setState(() => _searchQuery = value),
+              onChanged: (value) => setState(() {
+                _searchQuery = value;
+                _selectedSearchCategory = null;
+              }),
               decoration: InputDecoration(
                 hintText: widget.contentType == 'movie' ? appText('ابحث عن فيلم...', 'Search movies...', 'Film ara...') : appText('ابحث عن مسلسل...', 'Search series...', 'Dizi ara...'),
                 prefixIcon: Icon(Icons.search, color: sectionPrimary),
-                suffixIcon: _searchQuery.isEmpty ? null : IconButton(onPressed: () { _searchController.clear(); setState(() => _searchQuery = ''); }, icon: Icon(Icons.close, color: sectionSecondaryText)),
+                suffixIcon: (_searchQuery.isEmpty && _selectedSearchCategory == null) ? null : IconButton(onPressed: () {
+                  _searchController.clear();
+                  setState(() {
+                    _searchQuery = '';
+                    _selectedSearchCategory = null;
+                  });
+                }, icon: Icon(Icons.close, color: sectionSecondaryText)),
                 filled: true, fillColor: sectionPanel,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
               ),
             ),
           ),
+          if (_searchFocused && _searchQuery.trim().isEmpty && !loading)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+              color: sectionBackground,
+              child: _availableSearchCategories.isEmpty
+                  ? Text('ما في تصنيفات متوفرة حالياً', style: TextStyle(color: sectionSecondaryText))
+                  : Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _availableSearchCategories.map((category) => ActionChip(
+                        label: Text(category, style: TextStyle(color: Colors.white)),
+                        backgroundColor: _selectedSearchCategory == category ? sectionPrimary : sectionPanel,
+                        side: BorderSide(color: sectionPrimary.withOpacity(0.45)),
+                        onPressed: () {
+                          setState(() {
+                            _selectedSearchCategory = category;
+                            _searchQuery = '';
+                            _searchController.clear();
+                            _searchFocusNode.unfocus();
+                          });
+                        },
+                      )).toList(),
+                    ),
+            ),
           Expanded(
             child: loading
                 ? Center(
