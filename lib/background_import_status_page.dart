@@ -86,7 +86,13 @@ class _BackgroundImportStatusPageState extends State<BackgroundImportStatusPage>
                         final active = ['queued', 'running'].contains(job['status']);
                         final total = job['total'] ?? 0;
                         final processed = job['processed'] ?? 0;
-                        final type = job['content_type'] == 'series' ? 'مسلسلات' : 'أفلام';
+                        final type = job['scan_only'] == true
+                            ? (job['content_type'] == 'series'
+                                ? 'فحص قسم المسلسلات'
+                                : 'فحص قسم الأفلام')
+                            : (job['content_type'] == 'series'
+                                ? 'استيراد مسلسلات'
+                                : 'استيراد أفلام');
                         return Card(
                           color: AppTheme.panel,
                           margin: const EdgeInsets.only(bottom: 10),
