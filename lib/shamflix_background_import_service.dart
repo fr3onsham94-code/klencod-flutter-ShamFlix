@@ -10,8 +10,8 @@ import 'stream_source_detector.dart';
 
 const _jobKey = 'shamflix_background_import_job';
 const _workName = 'shamflix_content_import';
+const _scanWorkName = 'shamflix_content_scan';
 String _jobStorageKey(String id) => '${_jobKey}_${id}';
-String _workUniqueName(String id) => '${_workName}_${id}';
 const _taskName = 'shamflix_content_import';
 
 @pragma('vm:entry-point')
@@ -142,10 +142,11 @@ class ShamFlixBackgroundImportService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_jobStorageKey(job['id'].toString()), jsonEncode(job));
     try {
-      // All category jobs share one unique WorkManager chain. APPEND keeps
-      // them serialized while allowing new URLs to be queued during a running job.
+      // Keep imports serialized on their own chain, but let a scan-only
+      // preflight run independently while an import is already in progress.
+      final workName = scanOnly ? _scanWorkName : _workName;
       await Workmanager().registerOneOffTask(
-        _workName, _taskName,
+        workName, _taskName,
         inputData: {'job_id': job['id']},
         existingWorkPolicy: ExistingWorkPolicy.update,
         constraints: Constraints(networkType: NetworkType.connected),
