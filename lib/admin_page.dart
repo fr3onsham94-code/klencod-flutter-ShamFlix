@@ -91,11 +91,13 @@ class _AdminPageState extends State<AdminPage> {
   bool badgeSettingSaving = false;
   String? badgeSettingError;
   final TextEditingController inviteLinkController = TextEditingController();
-  final TextEditingController updateVersionController = TextEditingController();
-  final TextEditingController updateBuildController = TextEditingController();
-  final TextEditingController updateApkController = TextEditingController();
   final TextEditingController updateNotesController = TextEditingController();
   bool forceUpdateEnabled = false;
+  bool updatePublishedEnabled = false;
+  String? publishedReleaseTag;
+  Map<String, dynamic>? latestGithubRelease;
+  bool githubReleaseLoading = false;
+  String? githubReleaseError;
   final TextEditingController playerWelcomeMessageController = TextEditingController(
     text: 'اهلا وسهلا بكم في تطبيق sham flix جميع الافلام والمسلسلات سيرفراتها تعمل باستمرار يرجى الانتظار عشر ثواني لجلب احدث سيرفر للمشاهدة',
   );
@@ -172,9 +174,6 @@ class _AdminPageState extends State<AdminPage> {
     _presenceTimer?.cancel();
     searchController.dispose();
     inviteLinkController.dispose();
-    updateVersionController.dispose();
-    updateBuildController.dispose();
-    updateApkController.dispose();
     updateNotesController.dispose();
     playerWelcomeMessageController.dispose();
     for (final controller in themeColorControllers.values) { controller.dispose(); }
@@ -482,17 +481,56 @@ class _AdminPageState extends State<AdminPage> {
           playerWelcomeMessageController.text =
               value['message']?.toString() ?? playerWelcomeMessageController.text;
         } else if (key == 'app_update' && value is Map) {
-          updateVersionController.text = value['version']?.toString() ?? '';
-          updateBuildController.text = value['build_number']?.toString() ?? '';
-          updateApkController.text = value['apk_url']?.toString() ?? '';
           updateNotesController.text = value['release_notes']?.toString() ?? '';
           forceUpdateEnabled = value['force_update'] == true;
+          updatePublishedEnabled = value['published'] == true;
+          publishedReleaseTag = value['release_tag']?.toString();
         }
       }
     } catch (e) {
       if (mounted) showMessage('تعذر تحميل إعدادات الدعوة والتحديث: $e', isError: true);
     } finally {
       if (mounted) setState(() => appSettingsLoading = false);
+    }
+    await loadLatestGithubRelease();
+  }
+
+  static const String _githubLatestReleaseApi =
+      'https://api.github.com/repos/fr3onsham94-code/klencod-flutter-ShamFlix/releases/latest';
+
+  Future<void> loadLatestGithubRelease() async {
+    if (mounted) setState(() {
+      githubReleaseLoading = true;
+      githubReleaseError = null;
+    });
+    try {
+      final response = await http.get(
+        Uri.parse(_githubLatestReleaseApi),
+        headers: const {
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'ShamFlix-Android-App',
+        },
+      );
+      if (response.statusCode != 200) {
+        throw Exception('GitHub أعاد الحالة ${response.statusCode}');
+      }
+      final release = Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      final assets = (release['assets'] as List? ?? [])
+          .whereType<Map>()
+          .map((asset) => Map<String, dynamic>.from(asset))
+          .toList();
+      final apk = assets.firstWhere(
+        (asset) => (asset['name']?.toString().toLowerCase() ?? '').endsWith('.apk'),
+        orElse: () => <String, dynamic>{},
+      );
+      if (apk.isEmpty) throw Exception('آخر إصدار على GitHub لا يحتوي ملف APK');
+      release['apk_asset'] = apk;
+      if (mounted) setState(() => latestGithubRelease = release);
+    } catch (e) {
+      if (mounted) setState(() => githubReleaseError = e.toString());
+    } finally {
+      if (mounted) setState(() => githubReleaseLoading = false);
     }
   }
 
@@ -521,16 +559,9 @@ class _AdminPageState extends State<AdminPage> {
     }
   }
 
-  Future<void> saveAppLinksAndUpdateSettings() async {
+  Future<void> saveAppLinksAndUpdateSettings({bool publishLatest = false}) async {
     final inviteLink = inviteLinkController.text.trim();
-    final version = updateVersionController.text.trim();
-    final buildNumber = int.tryParse(updateBuildController.text.trim()) ?? 0;
-    final apkUrl = updateApkController.text.trim();
     final notes = updateNotesController.text.trim();
-    if ((version.isEmpty) != (apkUrl.isEmpty) || (version.isNotEmpty && buildNumber < 1)) {
-      showMessage('أدخل رقم الإصدار ورقم البناء ورابط APK معاً', isError: true);
-      return;
-    }
     if (inviteLink.isNotEmpty) {
       final inviteUri = Uri.tryParse(inviteLink);
       if (inviteUri == null || inviteUri.scheme != 'https') {
@@ -538,34 +569,56 @@ class _AdminPageState extends State<AdminPage> {
         return;
       }
     }
-    if (apkUrl.isNotEmpty) {
-      final uri = Uri.tryParse(apkUrl);
-      if (uri == null || uri.scheme != 'https') {
-        showMessage('يجب أن يكون رابط APK آمناً ويبدأ بـ HTTPS', isError: true);
-        return;
-      }
+    final latestTag = latestGithubRelease?['tag_name']?.toString();
+    if (publishLatest && (latestTag == null || latestTag.isEmpty)) {
+      showMessage('لا يوجد إصدار APK جاهز للنشر على GitHub', isError: true);
+      return;
     }
     setState(() => appSettingsSaving = true);
     try {
       await AuthService.client.from('app_settings').upsert([
-        {
-          'setting_key': 'invite_link',
-          'setting_value': inviteLink,
-        },
+        {'setting_key': 'invite_link', 'setting_value': inviteLink},
         {
           'setting_key': 'app_update',
           'setting_value': {
-            'version': version,
-            'build_number': buildNumber,
-            'apk_url': apkUrl,
+            'published': publishLatest ? true : updatePublishedEnabled,
+            'release_tag': publishLatest ? latestTag : publishedReleaseTag,
             'release_notes': notes,
             'force_update': forceUpdateEnabled,
           },
         },
       ], onConflict: 'setting_key');
-      showMessage('تم حفظ رابط الدعوة وإعدادات التحديث');
+      if (publishLatest) {
+        updatePublishedEnabled = true;
+        publishedReleaseTag = latestTag;
+      }
+      showMessage(publishLatest
+          ? 'تم نشر تحديث ShamFlix للمستخدمين'
+          : 'تم حفظ إعدادات الدعوة والتحديث');
     } catch (e) {
       showMessage('تعذر حفظ الإعدادات: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => appSettingsSaving = false);
+    }
+  }
+
+  Future<void> unpublishAppUpdate() async {
+    if (appSettingsSaving) return;
+    setState(() => appSettingsSaving = true);
+    try {
+      await AuthService.client.from('app_settings').upsert({
+        'setting_key': 'app_update',
+        'setting_value': {
+          'published': false,
+          'release_tag': publishedReleaseTag,
+          'release_notes': updateNotesController.text.trim(),
+          'force_update': forceUpdateEnabled,
+        },
+      }, onConflict: 'setting_key');
+      updatePublishedEnabled = false;
+      showMessage('تم إيقاف نشر التحديث');
+    } catch (e) {
+      showMessage('تعذر إيقاف نشر التحديث: $e', isError: true);
     } finally {
       if (mounted) setState(() => appSettingsSaving = false);
     }
@@ -1163,9 +1216,61 @@ class _AdminPageState extends State<AdminPage> {
                 const SizedBox(height: 18),
                 Text('التحديث الداخلي للتطبيق', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold, fontSize: 16)),
                 const SizedBox(height: 8),
-                adminField(updateVersionController, 'رقم الإصدار الجديد', required: false),
-                adminField(updateBuildController, 'رقم البناء Android versionCode', required: false, keyboard: TextInputType.number),
-                adminField(updateApkController, 'رابط ملف APK الآمن HTTPS', required: false),
+                Text('الإصدار المتوفر على GitHub', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold, fontSize: 16)),
+                const SizedBox(height: 8),
+                if (githubReleaseLoading)
+                  const Center(child: Padding(
+                    padding: EdgeInsets.all(12),
+                    child: CircularProgressIndicator(),
+                  ))
+                else if (githubReleaseError != null)
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('تعذر جلب إصدار GitHub: $githubReleaseError',
+                        style: TextStyle(color: Colors.redAccent, fontSize: 12)),
+                    TextButton.icon(
+                      onPressed: loadLatestGithubRelease,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('إعادة المحاولة'),
+                    ),
+                  ])
+                else if (latestGithubRelease != null) ...[
+                  Builder(builder: (context) {
+                    final release = latestGithubRelease!;
+                    final tag = release['tag_name']?.toString() ?? '';
+                    final versionTag = tag.startsWith('v') ? tag.substring(1) : tag;
+                    final split = versionTag.split('+');
+                    final versionName = split.isNotEmpty ? split.first : versionTag;
+                    final buildNumber = split.length > 1 ? split.last : 'غير محدد';
+                    final isAlreadyPublished = updatePublishedEnabled && publishedReleaseTag == tag;
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: adminPanel,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: adminBorder),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(release['name']?.toString() ?? tag,
+                            style: TextStyle(color: adminText, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 5),
+                        Text('رقم الإصدار: $versionName  •  رقم البناء: $buildNumber',
+                            style: TextStyle(color: adminSecondaryText, fontSize: 12)),
+                        Text('ملف APK: ${(release['apk_asset'] as Map)['name']}',
+                            style: TextStyle(color: adminSecondaryText, fontSize: 12)),
+                        const SizedBox(height: 8),
+                        Text(isAlreadyPublished
+                            ? 'هذا الإصدار منشور للمستخدمين'
+                            : (updatePublishedEnabled
+                                ? 'الإصدار المنشور حالياً: $publishedReleaseTag'
+                                : 'هذا الإصدار غير منشور بعد'),
+                            style: TextStyle(color: isAlreadyPublished ? Colors.greenAccent : adminSecondaryText, fontSize: 12)),
+                      ]),
+                    );
+                  }),
+                ] else
+                  Text('لم يتم إنشاء أي إصدار على GitHub بعد.', style: TextStyle(color: adminSecondaryText)),
+                const SizedBox(height: 10),
                 adminField(updateNotesController, 'ملاحظات التحديث', maxLines: 3, required: false),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1176,16 +1281,31 @@ class _AdminPageState extends State<AdminPage> {
                   onChanged: appSettingsSaving ? null : (value) => setState(() => forceUpdateEnabled = value),
                 ),
                 const SizedBox(height: 8),
-                Text('قبل رفع APK جديد، ارفع رقم versionCode في pubspec.yaml (مثلاً 1.0.1+2) ليكون أكبر من الإصدار المثبت. بعد حفظ الرابط والإصدار والبناء يستطيع الزائر تنزيل APK وتثبيته من داخل التطبيق.',
-                    style: TextStyle(color: adminSecondaryText, fontSize: 12, height: 1.5)),
                 FilledButton.icon(
-                  onPressed: appSettingsSaving ? null : saveAppLinksAndUpdateSettings,
+                  onPressed: appSettingsSaving ? null : () => saveAppLinksAndUpdateSettings(),
                   style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
                   icon: appSettingsSaving
                       ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
                       : const Icon(Icons.save),
-                  label: const Text('حفظ الإعدادات'),
+                  label: const Text('حفظ إعدادات التحديث'),
                 ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: appSettingsSaving || latestGithubRelease == null || githubReleaseLoading
+                      ? null
+                      : () => saveAppLinksAndUpdateSettings(publishLatest: true),
+                  style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
+                  icon: const Icon(Icons.publish),
+                  label: const Text('نشر آخر إصدار للمستخدمين'),
+                ),
+                if (updatePublishedEnabled) TextButton.icon(
+                  onPressed: appSettingsSaving ? null : unpublishAppUpdate,
+                  icon: const Icon(Icons.visibility_off),
+                  label: const Text('إيقاف نشر التحديث'),
+                ),
+                const SizedBox(height: 6),
+                Text('بعد نجاح بناء APK على الفرع main، ينشئ GitHub إصداراً دائماً تلقائياً. النشر هنا هو الذي يسمح للتطبيق بتقديمه للمستخدمين.',
+                    style: TextStyle(color: adminSecondaryText, fontSize: 12, height: 1.5)),
               ],
             ),
           ),
