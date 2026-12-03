@@ -1993,8 +1993,13 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                     style: TextStyle(color: sectionSecondaryText),
                   ),
                 )
-              : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 20),
+              : RefreshIndicator(
+                  color: sectionPrimary,
+                  backgroundColor: sectionPanel,
+                  onRefresh: _loadPackages,
+                  child: GridView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 20),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     // عدد البوسترات في الصف يتحكم به إعداد الإدارة العام.
                     crossAxisCount: gridColumns,
@@ -2037,6 +2042,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                     );
                   },
                 ),
+                ),
         ),
       ],
     );
@@ -2068,8 +2074,9 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                 ),
                 const Spacer(),
                 IconButton(
-                  onPressed: _loadPackages,
-                  icon: Icon(Icons.refresh, color: sectionPrimary),
+                  tooltip: appText('بحث', 'Search', 'Ara'),
+                  onPressed: () => _searchFocusNode.requestFocus(),
+                  icon: Icon(Icons.search, color: sectionPrimary),
                 ),
               ],
             ),
@@ -4078,6 +4085,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   int gridColumns = 5;
   bool starting = false;
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = '';
   bool sidebarOpen=false;
   bool swipeSidebarEnabled = true;
@@ -4104,6 +4112,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
     appSettingsRefreshNotifier.removeListener(_onSidebarSettingsChanged);
     AppTheme.revision.removeListener(_onThemeChanged);
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -4616,13 +4625,19 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                 Text(appText('البث المباشر', 'Live TV', 'Canlı TV'),
                   style: TextStyle(color: liveText, fontSize: 19, fontWeight: FontWeight.bold)),
                 const Spacer(),
-                IconButton(onPressed: _load, icon: Icon(Icons.refresh, color: livePrimary)),
+                IconButton(
+                  tooltip: appText('بحث', 'Search', 'Ara'),
+                  onPressed: () => _searchFocusNode.requestFocus(),
+                  icon: Icon(Icons.search, color: livePrimary),
+                ),
               ]),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
               child: TextField(
-                controller: _searchController, textDirection: TextDirection.rtl,
+                controller: _searchController,
+                focusNode: _searchFocusNode,
+                textDirection: TextDirection.rtl,
                 style: TextStyle(color: liveText),
                 onChanged: (value) => setState(() => _searchQuery = value),
                 decoration: InputDecoration(
@@ -4682,8 +4697,10 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                                                     style: TextStyle(color: liveSecondaryText)))
                                                 : RefreshIndicator(
                                                 color: livePrimary,
+                                                backgroundColor: livePanel,
                                                 onRefresh: _load,
                                                 child: GridView.builder(
+                                                  physics: const AlwaysScrollableScrollPhysics(),
                                                   padding: const EdgeInsets.fromLTRB(8, 6, 8, 16),
                                                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                                                     crossAxisCount: gridColumns,
