@@ -95,6 +95,7 @@ class _AdminPageState extends State<AdminPage> {
   final TextEditingController updateBuildController = TextEditingController();
   final TextEditingController updateApkController = TextEditingController();
   final TextEditingController updateNotesController = TextEditingController();
+  bool forceUpdateEnabled = false;
   final TextEditingController playerWelcomeMessageController = TextEditingController(
     text: 'اهلا وسهلا بكم في تطبيق sham flix جميع الافلام والمسلسلات سيرفراتها تعمل باستمرار يرجى الانتظار عشر ثواني لجلب احدث سيرفر للمشاهدة',
   );
@@ -485,6 +486,7 @@ class _AdminPageState extends State<AdminPage> {
           updateBuildController.text = value['build_number']?.toString() ?? '';
           updateApkController.text = value['apk_url']?.toString() ?? '';
           updateNotesController.text = value['release_notes']?.toString() ?? '';
+          forceUpdateEnabled = value['force_update'] == true;
         }
       }
     } catch (e) {
@@ -557,6 +559,7 @@ class _AdminPageState extends State<AdminPage> {
             'build_number': buildNumber,
             'apk_url': apkUrl,
             'release_notes': notes,
+            'force_update': forceUpdateEnabled,
           },
         },
       ], onConflict: 'setting_key');
@@ -1164,6 +1167,14 @@ class _AdminPageState extends State<AdminPage> {
                 adminField(updateBuildController, 'رقم البناء Android versionCode', required: false, keyboard: TextInputType.number),
                 adminField(updateApkController, 'رابط ملف APK الآمن HTTPS', required: false),
                 adminField(updateNotesController, 'ملاحظات التحديث', maxLines: 3, required: false),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: adminGold,
+                  title: Text('تحديث إجباري', style: TextStyle(color: adminText)),
+                  subtitle: Text('يمنع تأجيل نافذة التحديث داخل التطبيق حتى يبدأ المستخدم التثبيت.', style: TextStyle(color: adminSecondaryText, fontSize: 12)),
+                  value: forceUpdateEnabled,
+                  onChanged: appSettingsSaving ? null : (value) => setState(() => forceUpdateEnabled = value),
+                ),
                 const SizedBox(height: 8),
                 Text('قبل رفع APK جديد، ارفع رقم versionCode في pubspec.yaml (مثلاً 1.0.1+2) ليكون أكبر من الإصدار المثبت. بعد حفظ الرابط والإصدار والبناء يستطيع الزائر تنزيل APK وتثبيته من داخل التطبيق.',
                     style: TextStyle(color: adminSecondaryText, fontSize: 12, height: 1.5)),
