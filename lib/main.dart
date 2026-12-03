@@ -695,37 +695,49 @@ class _HomePageState extends State<HomePage> {
 
   Future<List<Map<String, dynamic>>> _loadAnimeFromPackages() async {
     try {
+      // Read anime-named packages regardless of singular/plural type spelling.
       final packageRows = await AuthService.client
           .from('content_packages')
-          .select('id,name,content_type')
-          .inFilter('content_type', ['movie', 'series']);
+          .select('id,name,content_type');
       final animePackages = packageRows
           .map((row) => Map<String, dynamic>.from(row))
           .where((row) {
-            final name = valueOf(row['name']).toLowerCase();
-            return name.contains('أنمي') ||
-                name.contains('انمي') ||
-                name.contains('anime');
+            final name = valueOf(row['name'])
+                .toLowerCase()
+                .replaceAll('أ', 'ا')
+                .replaceAll('إ', 'ا')
+                .replaceAll('آ', 'ا');
+            return name.contains('انمي') || name.contains('anime');
           })
           .toList();
-      if (animePackages.isEmpty) return [];
 
       final byKey = <String, Map<String, dynamic>>{};
       await Future.wait(animePackages.map((package) async {
-        final type = valueOf(package['content_type']);
-        if (type != 'movie' && type != 'series') return;
+        final rawType = valueOf(package['content_type']).toLowerCase();
+        final type = (rawType == 'movie' || rawType == 'movies' ||
+                rawType == 'film' || rawType == 'films')
+            ? 'movie'
+            : (rawType == 'series' || rawType == 'serie' ||
+                    rawType == 'tv' || rawType == 'show')
+                ? 'series'
+                : '';
+        if (type.isEmpty) return;
+
         final packageId = valueOf(package['id']);
+        if (packageId.isEmpty) return;
+        // The package already determines the content table. Do not require
+        // an exact content_type match on the junction table.
         final links = await AuthService.client
             .from('content_package_items')
             .select('content_id')
-            .eq('package_id', packageId)
-            .eq('content_type', type);
+            .eq('package_id', packageId);
         final ids = links
             .map((row) => valueOf(row['content_id']))
             .where((id) => id.isNotEmpty)
             .toSet()
             .toList();
         if (ids.isEmpty) return;
+
         final table = type == 'movie' ? 'movies' : 'series';
         final rows = await AuthService.client
             .from(table)
@@ -739,6 +751,7 @@ class _HomePageState extends State<HomePage> {
           byKey['$type:$id'] = {...item, '_isSeries': type == 'series'};
         }
       }));
+
       final result = byKey.values.toList();
       result.sort((a, b) {
         final dateA = DateTime.tryParse(valueOf(a['created_at'])) ?? DateTime(1970);
@@ -747,7 +760,7 @@ class _HomePageState extends State<HomePage> {
       });
       return result;
     } catch (_) {
-      // Keep the home page usable if package lookup is temporarily unavailable.
+      // Fallback: include anime-tagged records from the published catalogs.
       final lists = await Future.wait([movies, series]);
       return [
         ...lists[0]
