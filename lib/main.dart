@@ -1985,12 +1985,25 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
         ),
         Expanded(
           child: contents.isEmpty
-              ? Center(
-                  child: Text(
-                    appText('لا يوجد محتوى في هذه الباقة حالياً',
-                        'No content in this package yet',
-                        'Bu pakette henüz içerik yok'),
-                    style: TextStyle(color: sectionSecondaryText),
+              ? RefreshIndicator(
+                  color: sectionPrimary,
+                  backgroundColor: sectionPanel,
+                  onRefresh: _loadPackages,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      SizedBox(
+                        height: 220,
+                        child: Center(
+                          child: Text(
+                            appText('لا يوجد محتوى في هذه الباقة حالياً',
+                                'No content in this package yet',
+                                'Bu pakette henüz içerik yok'),
+                            style: TextStyle(color: sectionSecondaryText),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 )
               : RefreshIndicator(
@@ -4691,26 +4704,43 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                                     ? Center(child: CircularProgressIndicator(color: livePrimary))
                                     : error != null
                                         ? Center(child: Text(error!, style: const TextStyle(color: Colors.redAccent)))
-                                        : _filteredChannels.isEmpty
-                                                ? Center(child: Text(
-                                                    appText('لا توجد قنوات في هذه الباقة', 'No channels in this package', 'Bu pakette kanal yok'),
-                                                    style: TextStyle(color: liveSecondaryText)))
-                                                : RefreshIndicator(
+                                        : RefreshIndicator(
+                                                color: livePrimary,
+                                                backgroundColor: livePanel,
+                                                onRefresh: _load,
+                                                child: _filteredChannels.isEmpty
+                                                    ? ListView(
+                                                        physics: const AlwaysScrollableScrollPhysics(),
+                                                        children: [
+                                                          SizedBox(
+                                                            height: 220,
+                                                            child: Center(
+                                                              child: Text(
+                                                                appText('لا توجد قنوات في هذه الباقة', 'No channels in this package', 'Bu pakette kanal yok'),
+                                                                style: TextStyle(color: liveSecondaryText),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      )
+                                                    : GridView.builder(
+                                                        physics: const AlwaysScrollableScrollPhysics(),
+                                                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 16),
                                                 color: livePrimary,
                                                 backgroundColor: livePanel,
                                                 onRefresh: _load,
                                                 child: GridView.builder(
                                                   physics: const AlwaysScrollableScrollPhysics(),
                                                   padding: const EdgeInsets.fromLTRB(8, 6, 8, 16),
-                                                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                                                    crossAxisCount: gridColumns,
-                                                    crossAxisSpacing: 9,
-                                                    mainAxisSpacing: 9,
-                                                    childAspectRatio: 0.68,
-                                                  ),
-                                                  itemCount: _filteredChannels.length,
-                                                  itemBuilder: (context, index) => _channelTile(_filteredChannels[index]),
-                                                ),
+                                                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                                          crossAxisCount: gridColumns,
+                                                          crossAxisSpacing: 9,
+                                                          mainAxisSpacing: 9,
+                                                          childAspectRatio: 0.68,
+                                                        ),
+                                                        itemCount: _filteredChannels.length,
+                                                        itemBuilder: (context, index) => _channelTile(_filteredChannels[index]),
+                                                      ),
                                               ),
                               ),
                             ]),
