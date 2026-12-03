@@ -4736,6 +4736,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                                                         itemBuilder: (context, index) => _channelTile(_filteredChannels[index]),
                                                       ),
                               ),
+                              ),
                             ]),
                           ),
                         ),
