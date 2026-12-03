@@ -160,6 +160,11 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
     return parts.length == 4 && parts[0] == 'website' && parts[2] != 'auto' ? parts[2] : null;
   }
 
+  String _websiteAdapterOf(Map<String, dynamic> source) {
+    final parts = (source['source_key']?.toString() ?? '').split(':');
+    return parts.length == 4 && parts[0] == 'website' ? parts[1] : 'auto';
+  }
+
   String _websiteSourceKey(String adapter, String? packageId, String id) =>
       'website:' + adapter + ':' + ((packageId == null || packageId.isEmpty) ? 'auto' : packageId) + ':' + id;
 
@@ -180,12 +185,14 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       return;
     }
     final host = uri.host.toLowerCase();
-    final websiteAdapter = host == 'aloula.sba.sa' ||
-            host.endsWith('.aloula.sba.sa') ||
-            host == 'aloula.sa' ||
-            host.endsWith('.aloula.sa')
-        ? 'aloula'
-        : 'auto';
+    final websiteAdapter = host == 'gist.githubusercontent.com'
+        ? 'gist'
+        : host == 'aloula.sba.sa' ||
+                host.endsWith('.aloula.sba.sa') ||
+                host == 'aloula.sa' ||
+                host.endsWith('.aloula.sa')
+            ? 'aloula'
+            : 'auto';
     setState(() => _saving = true);
     String? insertedId;
     try {
@@ -204,7 +211,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       if (mounted) _message('تمت إضافة موقع البث؛ جارٍ استخراج القنوات...');
       final synced = await _syncNow();
       await _loadSources();
-      if (synced && mounted) {
+      if (synced && mounted && websiteAdapter != 'gist') {
         await _assignDiscoveredWebsiteChannels('website:$websiteAdapter:$insertedId');
       }
     } catch (e) {
@@ -478,7 +485,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
           await AuthService.client.from('tv_channel_sources').update({
             'name': name,
             'playlist_url': url,
-            'source_key': _websiteSourceKey('auto', packageId, id),
+            'source_key': _websiteSourceKey(_websiteAdapterOf(source), packageId, id),
             'updated_at': DateTime.now().toUtc().toIso8601String(),
           }).eq('id', id);
           await _syncNow();
