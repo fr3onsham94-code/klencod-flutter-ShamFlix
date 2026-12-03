@@ -100,7 +100,7 @@ function sourceIdForRow(row: any): string {
 
 // Website adapter settings are encoded in source_key to remain backward-compatible
 // with existing installations; the source UUID remains the final component.
-function safeStreamUrl(raw: string): string | null {
+function safeStreamUrl(raw: string, allowExtensionless = false): string | null {
   try {
     const u = new URL(raw.trim());
     if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) return null;
@@ -388,7 +388,7 @@ async function fetchGistJson(source: PlaylistSource): Promise<ReturnType<typeof 
     if (!item || typeof item !== "object") continue;
     const name = clean(item.name || item.title || item["tvg-name"]);
     const rawUrl = clean(item.url || item.stream_url || item.streamUrl || item.link);
-    const url = safeStreamUrl(rawUrl);
+    const url = safeStreamUrl(rawUrl, true);
     if (!name || !url) continue;
     const groupTitle = clean(item.category || item.group || item.group_title || item.groupTitle);
     const logo = clean(item.logo || item.logo_url || item.thumbnail || item.image);
