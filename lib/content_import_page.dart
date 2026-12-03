@@ -781,7 +781,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
               type == 'movie' ? movieMonitorInterval : monitorInterval;
           final saved = await AuthService.client.from(table).insert(data).select('id').single();
           final id = saved['id'].toString();
-          existingRecords.add({'id': id, 'title': title, 'release_year': year});
+          existingRecords.add({'id': id, 'title': title, 'release_year': year, 'source_page_url': emptyNull(item['page_url'])});
           await _ensureContentInPackages(type, id);
 
           if (type == 'series' && _isAkwamPage(item['page_url'])) {
