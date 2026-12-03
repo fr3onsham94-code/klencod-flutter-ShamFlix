@@ -107,9 +107,13 @@ class _AdminPageState extends State<AdminPage> {
   bool playerWelcomeSaving = false;
   bool appSettingsLoading = false;
   bool appSettingsSaving = false;
-  int catalogGridColumns = 5;
+  int moviesGridColumns = 5;
+  int seriesGridColumns = 5;
+  int channelsGridColumns = 5;
   bool catalogGridColumnsLoading = true;
-  bool catalogGridColumnsSaving = false;
+  bool moviesGridColumnsSaving = false;
+  bool seriesGridColumnsSaving = false;
+  bool channelsGridColumnsSaving = false;
   String selectedThemeSection = 'global';
   final Map<String, TextEditingController> themeColorControllers = {
     for (final entry in AppTheme.defaults.entries)
@@ -425,42 +429,95 @@ class _AdminPageState extends State<AdminPage> {
     if (!AuthService.isLoggedIn || !AuthService.isAdmin) return;
     if (mounted) setState(() => catalogGridColumnsLoading = true);
     try {
-      final row = await AuthService.client
+      final rows = await AuthService.client
           .from('app_settings')
-          .select('setting_value')
-          .eq('setting_key', 'catalog_grid_columns')
-          .maybeSingle();
-      final saved = int.tryParse(row?['setting_value']?.toString() ?? '');
+          .select('setting_key,setting_value')
+          .inFilter('setting_key', [
+            'movies_grid_columns',
+            'series_grid_columns',
+            'channels_grid_columns',
+          ]);
+      final values = <String, int>{};
+      for (final row in rows) {
+        final key = row['setting_key']?.toString() ?? '';
+        final value = int.tryParse(row['setting_value']?.toString() ?? '');
+        if (value != null) values[key] = value.clamp(2, 6).toInt();
+      }
       if (mounted) {
-        setState(() => catalogGridColumns = (saved ?? 5).clamp(2, 6).toInt());
+        setState(() {
+          moviesGridColumns = values['movies_grid_columns'] ?? 5;
+          seriesGridColumns = values['series_grid_columns'] ?? 5;
+          channelsGridColumns = values['channels_grid_columns'] ?? 5;
+        });
       }
     } catch (e) {
-      if (mounted) showMessage('تعذر تحميل عدد البوسترات في الصف: $e', isError: true);
+      if (mounted) showMessage('تعذر تحميل إعدادات عدد البوسترات: $e', isError: true);
     } finally {
       if (mounted) setState(() => catalogGridColumnsLoading = false);
     }
   }
 
-  Future<void> saveCatalogGridColumnsSetting(int? value) async {
-    if (value == null || catalogGridColumnsSaving) return;
+  Future<void> saveCatalogGridColumnsSetting(String section, int? value) async {
+    if (value == null) return;
     if (!AuthService.isLoggedIn || !AuthService.isAdmin) {
       showMessage('ليس لديك صلاحية تعديل هذا الإعداد', isError: true);
       return;
     }
-    setState(() => catalogGridColumnsSaving = true);
+    bool isSaving() {
+      switch (section) {
+        case 'movies':
+          return moviesGridColumnsSaving;
+        case 'series':
+          return seriesGridColumnsSaving;
+        default:
+          return channelsGridColumnsSaving;
+      }
+    }
+    void setSaving(bool saving) {
+      if (!mounted) return;
+      setState(() {
+        if (section == 'movies') {
+          moviesGridColumnsSaving = saving;
+        } else if (section == 'series') {
+          seriesGridColumnsSaving = saving;
+        } else {
+          channelsGridColumnsSaving = saving;
+        }
+      });
+    }
+    if (isSaving()) return;
+    final settingKey = section == 'movies'
+        ? 'movies_grid_columns'
+        : section == 'series'
+            ? 'series_grid_columns'
+            : 'channels_grid_columns';
+    setSaving(true);
     try {
       await AuthService.client.from('app_settings').upsert({
-        'setting_key': 'catalog_grid_columns',
+        'setting_key': settingKey,
         'setting_value': value,
       }, onConflict: 'setting_key');
       if (!mounted) return;
-      setState(() => catalogGridColumns = value);
+      setState(() {
+        if (section == 'movies') {
+          moviesGridColumns = value;
+        } else if (section == 'series') {
+          seriesGridColumns = value;
+        } else {
+          channelsGridColumns = value;
+        }
+      });
       appSettingsRefreshNotifier.value++;
-      showMessage('تم حفظ عدد الأعمدة وتطبيقه على الأفلام والمسلسلات والبث المباشر');
+      final label = section == 'movies'
+          ? 'الأفلام'
+          : section == 'series'
+              ? 'المسلسلات'
+              : 'القنوات';
+      showMessage('تم حفظ عدد البوسترات لقسم $label بشكل مستقل');
     } catch (e) {
       showMessage('تعذر حفظ عدد البوسترات: $e', isError: true);
     } finally {
-      if (mounted) setState(() => catalogGridColumnsSaving = false);
+      setSaving(false);
     }
   }
 
@@ -995,6 +1052,48 @@ class _AdminPageState extends State<AdminPage> {
     );
   }
 
+  Widget _gridColumnsDropdown({
+    required String title,
+    required int value,
+    required bool saving,
+    required ValueChanged<int?> onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(title, style: TextStyle(color: adminText, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        DropdownButtonFormField<int>(
+          value: value,
+          dropdownColor: adminPanel,
+          style: TextStyle(color: adminText),
+          decoration: InputDecoration(
+            labelText: 'عدد البوسترات في كل صف',
+            labelStyle: TextStyle(color: adminSecondaryText),
+            enabledBorder: const OutlineInputBorder(
+              borderSide: BorderSide(color: Colors.white24),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: adminGold),
+            ),
+          ),
+          items: [2, 3, 4, 5, 6]
+              .map((count) => DropdownMenuItem<int>(
+                    value: count,
+                    child: Text('$count بوسترات في كل صف'),
+                  ))
+              .toList(),
+          onChanged: saving ? null : onChanged,
+        ),
+        if (saving)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(color: adminGold),
+          ),
+      ],
+    );
+  }
+
   Widget settingsSection() {
     if (badgeSettingLoading) {
       return Center(child: CircularProgressIndicator(color: adminGold));
@@ -1083,42 +1182,34 @@ class _AdminPageState extends State<AdminPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'إعداد موحّد يطبّق على جميع باقات الأفلام والمسلسلات وقنوات البث المباشر. كلما زاد العدد صغر حجم البوستر أو بطاقة القناة مع الحفاظ على التناسب.',
+                  'لكل قسم إعداد مستقل؛ تغيير عدد الأعمدة في قسم لا يغيّر حجم بوسترات القسمين الآخرين.',
                   style: TextStyle(color: adminSecondaryText, fontSize: 12, height: 1.5),
                 ),
                 const SizedBox(height: 12),
                 if (catalogGridColumnsLoading)
                   Center(child: CircularProgressIndicator(color: adminGold))
-                else
-                  DropdownButtonFormField<int>(
-                    value: catalogGridColumns,
-                    dropdownColor: adminPanel,
-                    style: TextStyle(color: adminText),
-                    decoration: InputDecoration(
-                      labelText: 'اختر عدد الأعمدة',
-                      labelStyle: TextStyle(color: adminSecondaryText),
-                      enabledBorder: OutlineInputBorder(
-                        borderSide: BorderSide(color: Colors.white24),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderSide: BorderSide(color: adminGold),
-                      ),
-                    ),
-                    items: [2, 3, 4, 5, 6]
-                        .map((count) => DropdownMenuItem<int>(
-                              value: count,
-                              child: Text('$count بوسترات في كل صف'),
-                            ))
-                        .toList(),
-                    onChanged: catalogGridColumnsSaving
-                        ? null
-                        : saveCatalogGridColumnsSetting,
+                else ...[
+                  _gridColumnsDropdown(
+                    title: 'الأفلام',
+                    value: moviesGridColumns,
+                    saving: moviesGridColumnsSaving,
+                    onChanged: (value) => saveCatalogGridColumnsSetting('movies', value),
                   ),
-                if (catalogGridColumnsSaving)
-                  Padding(
-                    padding: EdgeInsets.only(top: 10),
-                    child: LinearProgressIndicator(color: adminGold),
+                  const SizedBox(height: 12),
+                  _gridColumnsDropdown(
+                    title: 'المسلسلات',
+                    value: seriesGridColumns,
+                    saving: seriesGridColumnsSaving,
+                    onChanged: (value) => saveCatalogGridColumnsSetting('series', value),
                   ),
+                  const SizedBox(height: 12),
+                  _gridColumnsDropdown(
+                    title: 'القنوات',
+                    value: channelsGridColumns,
+                    saving: channelsGridColumnsSaving,
+                    onChanged: (value) => saveCatalogGridColumnsSetting('channels', value),
+                  ),
+                ],
               ],
             ),
           ),
