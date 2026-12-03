@@ -1748,7 +1748,12 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
         final gridSetting = await AuthService.client
             .from('app_settings')
             .select('setting_value')
-            .eq('setting_key', 'catalog_grid_columns')
+            .eq(
+              'setting_key',
+              widget.contentType == 'movie'
+                  ? 'movies_grid_columns'
+                  : 'series_grid_columns',
+            )
             .maybeSingle();
         final savedColumns = int.tryParse(
           gridSetting?['setting_value']?.toString() ?? '',
@@ -2164,7 +2169,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(10, 8, 10, 20),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    // عدد البوسترات في الصف يتحكم به إعداد الإدارة العام.
+                    // لكل قسم عدد أعمدة مستقل محفوظ في إعداداته.
                     crossAxisCount: gridColumns,
                     childAspectRatio: 0.54,
                     crossAxisSpacing: 7,
@@ -4419,7 +4424,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
         final gridSetting = await AuthService.client
             .from('app_settings')
             .select('setting_value')
-            .eq('setting_key', 'catalog_grid_columns')
+            .eq('setting_key', 'channels_grid_columns')
             .maybeSingle();
         final savedColumns = int.tryParse(
           gridSetting?['setting_value']?.toString() ?? '',
