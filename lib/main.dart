@@ -727,10 +727,17 @@ class _HomePageState extends State<HomePage> {
         if (packageId.isEmpty) return;
         // The package already determines the content table. Do not require
         // an exact content_type match on the junction table.
-        final links = await AuthService.client
-            .from('content_package_items')
-            .select('content_id')
-            .eq('package_id', packageId);
+        final links = <Map<String, dynamic>>[];
+        for (var offset = 0;; offset += 500) {
+          final page = await AuthService.client
+              .from('content_package_items')
+              .select('content_id')
+              .eq('package_id', packageId)
+              .order('id')
+              .range(offset, offset + 499);
+          links.addAll(page.map((row) => Map<String, dynamic>.from(row)));
+          if (page.length < 500) break;
+        }
         final ids = links
             .map((row) => valueOf(row['content_id']))
             .where((id) => id.isNotEmpty)
@@ -1611,21 +1618,37 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
 
       final loadedPackages =
           rows.map((row) => Map<String, dynamic>.from(row)).toList();
-      final allRows = await AuthService.client
-          .from(tableName)
-          .select()
-          .eq('is_published', true)
-          .order('created_at', ascending: false);
-      allCatalogItems = allRows.map((row) => Map<String, dynamic>.from(row)).toList();
+      final allCatalogItemsRows = <Map<String, dynamic>>[];
+      for (var offset = 0;; offset += 500) {
+        final page = await AuthService.client
+            .from(tableName)
+            .select()
+            .eq('is_published', true)
+            .order('created_at', ascending: false)
+            .order('id')
+            .range(offset, offset + 499);
+        allCatalogItemsRows.addAll(
+          page.map((row) => Map<String, dynamic>.from(row)),
+        );
+        if (page.length < 500) break;
+      }
+      allCatalogItems = allCatalogItemsRows;
       packageContents.clear();
 
       await Future.wait(loadedPackages.map((package) async {
         final packageId = package['id'].toString();
-        final links = await AuthService.client
-            .from('content_package_items')
-            .select('content_id')
-            .eq('package_id', packageId)
-            .eq('content_type', widget.contentType);
+        final links = <Map<String, dynamic>>[];
+        for (var offset = 0;; offset += 500) {
+          final page = await AuthService.client
+              .from('content_package_items')
+              .select('content_id')
+              .eq('package_id', packageId)
+              .eq('content_type', widget.contentType)
+              .order('id')
+              .range(offset, offset + 499);
+          links.addAll(page.map((row) => Map<String, dynamic>.from(row)));
+          if (page.length < 500) break;
+        }
 
         final ids = links.map((row) => row['content_id'].toString()).toList();
         if (ids.isEmpty) {
@@ -4198,9 +4221,19 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
           .order('sort_order');
       packages = packageRows.map((row) => Map<String, dynamic>.from(row)).toList();
       packageChannelCounts.clear();
-      final allPackageLinks = await AuthService.client.from('content_package_items')
-          .select('package_id,content_id')
-          .eq('content_type', 'channel');
+      final allPackageLinks = <Map<String, dynamic>>[];
+      for (var offset = 0;; offset += 500) {
+        final page = await AuthService.client
+            .from('content_package_items')
+            .select('package_id,content_id')
+            .eq('content_type', 'channel')
+            .order('id')
+            .range(offset, offset + 499);
+        allPackageLinks.addAll(
+          page.map((row) => Map<String, dynamic>.from(row)),
+        );
+        if (page.length < 500) break;
+      }
       for (final link in allPackageLinks) {
         final id = link['package_id']?.toString() ?? '';
         if (id.isNotEmpty) packageChannelCounts[id] = (packageChannelCounts[id] ?? 0) + 1;
@@ -4214,18 +4247,34 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   }
 
   Future<void> _loadChannels() async {
-    final allRows = await AuthService.client.from('channels')
-        .select().eq('is_published', true).order('name');
-    allChannels = allRows.map((row) => Map<String, dynamic>.from(row)).toList();
+    final allChannelRows = <Map<String, dynamic>>[];
+    for (var offset = 0;; offset += 500) {
+      final page = await AuthService.client.from('channels')
+          .select().eq('is_published', true)
+          .order('name').order('id')
+          .range(offset, offset + 499);
+      allChannelRows.addAll(
+        page.map((row) => Map<String, dynamic>.from(row)),
+      );
+      if (page.length < 500) break;
+    }
+    allChannels = allChannelRows;
     if (selectedPackageId == null) {
       channels = allChannels;
       return;
     }
-    final links = await AuthService.client
-        .from('content_package_items')
-        .select('content_id')
-        .eq('content_type', 'channel')
-        .eq('package_id', selectedPackageId!);
+    final links = <Map<String, dynamic>>[];
+    for (var offset = 0;; offset += 500) {
+      final page = await AuthService.client
+          .from('content_package_items')
+          .select('content_id')
+          .eq('content_type', 'channel')
+          .eq('package_id', selectedPackageId!)
+          .order('id')
+          .range(offset, offset + 499);
+      links.addAll(page.map((row) => Map<String, dynamic>.from(row)));
+      if (page.length < 500) break;
+    }
     final ids = links.map((row) => row['content_id'].toString()).toList();
     if (ids.isEmpty) {
       channels = [];
