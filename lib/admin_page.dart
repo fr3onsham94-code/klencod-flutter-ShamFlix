@@ -1216,7 +1216,15 @@ class _AdminPageState extends State<AdminPage> {
                 const SizedBox(height: 18),
                 Text('التحديث الداخلي للتطبيق', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold, fontSize: 16)),
                 const SizedBox(height: 8),
-                Text('الإصدار المتوفر على GitHub', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold, fontSize: 16)),
+                Row(children: [
+                  Expanded(child: Text('الإصدار المتوفر على GitHub',
+                      style: TextStyle(color: adminGold, fontWeight: FontWeight.bold, fontSize: 16))),
+                  IconButton(
+                    tooltip: 'تحديث قائمة إصدارات GitHub',
+                    onPressed: githubReleaseLoading ? null : loadLatestGithubRelease,
+                    icon: Icon(Icons.refresh, color: adminGold),
+                  ),
+                ]),
                 const SizedBox(height: 8),
                 if (githubReleaseLoading)
                   const Center(child: Padding(
