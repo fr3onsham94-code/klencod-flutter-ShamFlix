@@ -4816,7 +4816,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
               ),
             ),
             Container(
-              height: 34,
+              height: 42,
               width: double.infinity,
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 3),
