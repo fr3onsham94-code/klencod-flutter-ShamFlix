@@ -73,6 +73,8 @@ class _AdminPageState extends State<AdminPage> {
   String bulkDeleteLabel = '';
   bool mergingSeries = false;
   double sidebarWidth=110, sidebarButtonSize=42, packageFontSize=11, sectionFontSize=12, packageIconSize=15, packageItemHeight=38;
+  double playerChannelListWidth = 300, playerChannelListHeight = 0.88, playerChannelFontSize = 14;
+  bool playerChannelSettingsSaving = false;
   List<Map<String, dynamic>> users = [];
   List<Map<String, dynamic>> activeSessions = [];
   bool presenceLoading = false;
@@ -162,6 +164,7 @@ class _AdminPageState extends State<AdminPage> {
     loadAppLinksAndUpdateSettings();
     loadThemePaletteSetting();
     _loadAdminSidebarSettings();
+    _loadPlayerChannelListSettings();
   }
 
   void _onThemeChanged() {
@@ -1014,6 +1017,12 @@ class _AdminPageState extends State<AdminPage> {
           subtitle: 'التحكم بحجم زر القائمة العائمة وعرضها والخطوط والأيقونات',
           icon: Icons.menu_open,
           children: [_sidebarSettingsCard()],
+        ),
+        _settingsExpansion(
+          title: 'قائمة القنوات داخل المشغّل',
+          subtitle: 'التحكم بعرض القائمة وارتفاعها وحجم خط أسماء القنوات',
+          icon: Icons.video_library_rounded,
+          children: [_playerChannelListSettingsCard()],
         ),
         _settingsExpansion(
           title: 'عرض المحتوى والبوسترات',
@@ -2497,6 +2506,84 @@ class _AdminPageState extends State<AdminPage> {
     ]),
     TextButton(onPressed:()async{final p=await SharedPreferences.getInstance();for(final e in <String,double>{'shamflix_catalog_sidebar_width':110,'shamflix_catalog_sidebar_button':42,'shamflix_catalog_package_font':11,'shamflix_catalog_section_font':12,'shamflix_catalog_package_icon':15,'shamflix_catalog_package_height':38}.entries){await p.setDouble(e.key,e.value);}await _loadAdminSidebarSettings();appSettingsRefreshNotifier.value++;},child:const Text('إعادة ضبط')),
   ])));
+
+  Future<void> _loadPlayerChannelListSettings() async {
+    try {
+      final row = await AuthService.client
+          .from('app_settings')
+          .select('setting_value')
+          .eq('setting_key', 'player_channel_list')
+          .maybeSingle();
+      final value = row?['setting_value'];
+      if (value is Map && mounted) {
+        setState(() {
+          playerChannelListWidth = (double.tryParse(value['width']?.toString() ?? '') ?? 300).clamp(220, 420).toDouble();
+          playerChannelListHeight = (double.tryParse(value['height_factor']?.toString() ?? '') ?? 0.88).clamp(0.55, 0.95).toDouble();
+          playerChannelFontSize = (double.tryParse(value['font_size']?.toString() ?? '') ?? 14).clamp(11, 22).toDouble();
+        });
+      }
+    } catch (e) {
+      if (mounted) showMessage('تعذر تحميل إعدادات قائمة القنوات: $e', isError: true);
+    }
+  }
+
+  Future<void> _savePlayerChannelListSettings() async {
+    if (playerChannelSettingsSaving) return;
+    setState(() => playerChannelSettingsSaving = true);
+    try {
+      await AuthService.client.from('app_settings').upsert({
+        'setting_key': 'player_channel_list',
+        'setting_value': {
+          'width': playerChannelListWidth,
+          'height_factor': playerChannelListHeight,
+          'font_size': playerChannelFontSize,
+        },
+      }, onConflict: 'setting_key');
+      appSettingsRefreshNotifier.value++;
+      if (mounted) showMessage('تم حفظ إعدادات قائمة القنوات وتطبيقها على المستخدمين');
+    } catch (e) {
+      if (mounted) showMessage('تعذر حفظ إعدادات قائمة القنوات: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => playerChannelSettingsSaving = false);
+    }
+  }
+
+  Widget _playerChannelListSettingsCard() => Card(
+    color: adminPanel,
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('إعدادات قائمة القنوات داخل المشغّل', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text('تحكم بعرض القائمة وارتفاعها وحجم خط أسماء القنوات. تُحفظ الإعدادات مركزياً وتُطبّق على جميع المستخدمين.', style: TextStyle(color: adminSecondaryText, fontSize: 11, height: 1.5)),
+          const SizedBox(height: 10),
+          _playerChannelSlider('عرض القائمة', playerChannelListWidth, 220, 420, (v) => setState(() => playerChannelListWidth = v)),
+          _playerChannelSlider('ارتفاع القائمة', playerChannelListHeight * 100, 55, 95, (v) => setState(() => playerChannelListHeight = v / 100), suffix: '%'),
+          _playerChannelSlider('حجم خط أسماء القنوات', playerChannelFontSize, 11, 22, (v) => setState(() => playerChannelFontSize = v)),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ElevatedButton.icon(
+              onPressed: playerChannelSettingsSaving ? null : _savePlayerChannelListSettings,
+              icon: playerChannelSettingsSaving
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.save_rounded),
+              label: const Text('حفظ إعدادات قائمة القنوات'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _playerChannelSlider(String label, double value, double min, double max, ValueChanged<double> onChanged, {String suffix = ' px'}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('$label: ${value.toStringAsFixed(0)}$suffix', style: TextStyle(color: adminText)),
+      Slider(value: value.clamp(min, max).toDouble(), min: min, max: max, activeColor: adminGold, onChanged: playerChannelSettingsSaving ? null : onChanged),
+    ],
+  );
 
   Widget catalogCard(String section, Map<String, dynamic> item) {
     final isSeries = section == 'series';
