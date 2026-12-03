@@ -730,6 +730,14 @@ class _ContentImportPageState extends State<ContentImportPage> {
           continue;
         }
         final year = int.tryParse(item['release_year']?.toString() ?? '');
+        final sourceUrl = item['page_url']?.toString().trim() ?? '';
+        final sourceAlreadyExists = sourceUrl.isNotEmpty && existingRecords.any(
+          (record) => record['source_page_url']?.toString().trim() == sourceUrl,
+        );
+        if (sourceAlreadyExists) {
+          setState(() => duplicates++);
+          continue;
+        }
         final similarMatches = existingRecords.map((record) {
           final titleVariants = [record['title'], record['title_en'], record['original_title']]
               .map((value) => value?.toString().trim() ?? '')
@@ -832,7 +840,15 @@ class _ContentImportPageState extends State<ContentImportPage> {
             await AuthService.client.from('playback_servers').insert(serverRows);
           }
           setState(() => imported++);
-        } catch (_) { setState(() => failed++); }
+        } catch (e) {
+          if (e.toString().contains('23505') ||
+              e.toString().contains('movies_source_page_url_unique') ||
+              e.toString().contains('series_source_page_url_unique')) {
+            setState(() => duplicates++);
+          } else {
+            setState(() => failed++);
+          }
+        }
       }
       if (type == 'movie' && monitorMovies) {
         final sourceUri = Uri.tryParse(url.text.trim());
