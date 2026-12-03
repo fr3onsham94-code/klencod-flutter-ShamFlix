@@ -2837,33 +2837,66 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     }
   }
 
-  Future<void> _checkForUpdate({bool silent = false}) async {
+  Future<void> _checkForUpdate() async {
     if (busy || !AuthService.isInitialized) return;
-    final updatePrefs = await SharedPreferences.getInstance();
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final lastCheck = updatePrefs.getInt('shamflix_last_auto_update_check') ?? 0;
-    if (silent && now - lastCheck < const Duration(hours: 24).inMilliseconds) return;
-    if (silent) await updatePrefs.setInt('shamflix_last_auto_update_check', now);
     if (!mounted) return;
     setState(() => busy = true);
     try {
       final row = await AuthService.client.from('app_settings')
           .select('setting_value').eq('setting_key', 'app_update').maybeSingle();
       final value = row?['setting_value'];
-      if (value is! Map || value['version'] == null || value['apk_url'] == null) {
-        if (!silent && mounted) ScaffoldMessenger.of(context).showSnackBar(
+      final releaseTag = value is Map ? value['release_tag']?.toString().trim() ?? '' : '';
+      if (value is! Map || value['published'] != true || releaseTag.isEmpty) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('لا يوجد تحديث منشور حالياً.')),
         );
         return;
       }
-      final latest = value['version'].toString().trim();
-      final apkUrl = value['apk_url'].toString().trim();
-      final latestBuild = int.tryParse(value['build_number']?.toString() ?? '') ?? 0;
+
+      final releaseUri = Uri.https(
+        'api.github.com',
+        '/repos/fr3onsham94-code/klencod-flutter-ShamFlix/releases/tags/${Uri.encodeComponent(releaseTag)}',
+      );
+      final githubClient = HttpClient();
+      Map<String, dynamic> release;
+      try {
+        final request = await githubClient.getUrl(releaseUri);
+        request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+        request.headers.set('X-GitHub-Api-Version', '2022-11-28');
+        request.headers.set(HttpHeaders.userAgentHeader, 'ShamFlix-Android-App');
+        final response = await request.close();
+        if (response.statusCode != 200) {
+          throw Exception('تعذر جلب إصدار GitHub (${response.statusCode})');
+        }
+        release = Map<String, dynamic>.from(
+          jsonDecode(await response.transform(utf8.decoder).join()) as Map,
+        );
+      } finally {
+        githubClient.close(force: true);
+      }
+
+      final assets = (release['assets'] as List? ?? [])
+          .whereType<Map>()
+          .map((asset) => Map<String, dynamic>.from(asset))
+          .toList();
+      final apk = assets.firstWhere(
+        (asset) => (asset['name']?.toString().toLowerCase() ?? '').endsWith('.apk'),
+        orElse: () => <String, dynamic>{},
+      );
+      final apkUrl = apk['browser_download_url']?.toString() ?? '';
+      if (apkUrl.isEmpty) throw Exception('ملف APK غير موجود ضمن إصدار GitHub المنشور');
+
+      final normalizedTag = releaseTag.startsWith('v') ? releaseTag.substring(1) : releaseTag;
+      final versionParts = normalizedTag.split('+');
+      final latest = versionParts.first;
+      final latestBuild = versionParts.length > 1 ? int.tryParse(versionParts.last) ?? 0 : 0;
+      if (latestBuild < 1) throw Exception('صيغة رقم الإصدار على GitHub غير صحيحة');
       final packageInfo = await PackageInfo.fromPlatform();
       final currentBuild = int.tryParse(packageInfo.buildNumber) ?? 0;
-      final isNewer = latestBuild > currentBuild && _compareVersions(packageInfo.version, latest) <= 0;
+      final isNewer = latestBuild > currentBuild &&
+          _compareVersions(packageInfo.version, latest) <= 0;
       if (!isNewer) {
-        if (!silent && mounted) ScaffoldMessenger.of(context).showSnackBar(
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('أنت تستخدم أحدث إصدار (${packageInfo.version} / ${packageInfo.buildNumber}).')),
         );
         return;
