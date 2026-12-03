@@ -751,7 +751,9 @@ class _HomePageState extends State<HomePage> {
               .from(table)
               .select()
               .inFilter('id', batchIds)
-              .eq('is_published', true);
+              .eq('is_published', true)
+              .order('created_at', ascending: false)
+              .limit(10);
           for (final row in rows) {
             final item = Map<String, dynamic>.from(row);
             final id = valueOf(item['id']);
@@ -767,16 +769,18 @@ class _HomePageState extends State<HomePage> {
         final dateB = DateTime.tryParse(valueOf(b['created_at'])) ?? DateTime(1970);
         return dateB.compareTo(dateA);
       });
-      return result;
+      return result.take(10).toList();
     } catch (_) {
       // Fallback: include anime-tagged records from the published catalogs.
       final lists = await Future.wait([movies, series]);
       return [
         ...lists[0]
             .where((item) => _hasAnimeCategory(item['category']))
+            .take(10)
             .map((item) => {...item, '_isSeries': false}),
         ...lists[1]
             .where((item) => _hasAnimeCategory(item['category']))
+            .take(10)
             .map((item) => {...item, '_isSeries': true}),
       ];
     }
@@ -790,8 +794,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   void loadData() {
-    movies = SupabaseService.getMovies();
-    series = SupabaseService.getSeries();
+    movies = SupabaseService.getMovies(limit: 10);
+    series = SupabaseService.getSeries(limit: 10);
     anime = _loadAnimeFromPackages();
     channels = SupabaseService.getChannels();
     featuredItems = Future.wait([movies, series]).then((lists) {
