@@ -739,16 +739,25 @@ class _HomePageState extends State<HomePage> {
         if (ids.isEmpty) return;
 
         final table = type == 'movie' ? 'movies' : 'series';
-        final rows = await AuthService.client
-            .from(table)
-            .select()
-            .inFilter('id', ids)
-            .eq('is_published', true);
-        for (final row in rows) {
-          final item = Map<String, dynamic>.from(row);
-          final id = valueOf(item['id']);
-          if (id.isEmpty) continue;
-          byKey['$type:$id'] = {...item, '_isSeries': type == 'series'};
+        // Load package content in small batches. Anime packages can contain
+        // hundreds of movies, and one huge IN-filter creates an oversized URL.
+        const batchSize = 50;
+        for (var start = 0; start < ids.length; start += batchSize) {
+          final end = (start + batchSize < ids.length)
+              ? start + batchSize
+              : ids.length;
+          final batchIds = ids.sublist(start, end);
+          final rows = await AuthService.client
+              .from(table)
+              .select()
+              .inFilter('id', batchIds)
+              .eq('is_published', true);
+          for (final row in rows) {
+            final item = Map<String, dynamic>.from(row);
+            final id = valueOf(item['id']);
+            if (id.isEmpty) continue;
+            byKey['$type:$id'] = {...item, '_isSeries': type == 'series'};
+          }
         }
       }));
 
