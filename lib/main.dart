@@ -636,9 +636,6 @@ class _HomePageState extends State<HomePage> {
     loadData();
     recentHistory = ShamFlixLocalStore.getHistory();
     loadCategoryBadgeSetting();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_checkForUpdate(silent: true));
-    });
     authRefreshNotifier.addListener(onAuthChanged);
     localProfileRefreshNotifier.addListener(onProfileChanged);
     channelRefreshNotifier.addListener(onChannelsChanged);
