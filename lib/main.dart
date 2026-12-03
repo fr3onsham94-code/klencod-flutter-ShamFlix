@@ -693,8 +693,18 @@ class _HomePageState extends State<HomePage> {
       final latestBuild = parts.length > 1 ? int.tryParse(parts.last) ?? 0 : 0;
       final packageInfo = await PackageInfo.fromPlatform();
       final currentBuild = int.tryParse(packageInfo.buildNumber) ?? 0;
+      int compareVersions(String first, String second) {
+        final a = first.split('.').map((part) => int.tryParse(part) ?? 0).toList();
+        final b = second.split('.').map((part) => int.tryParse(part) ?? 0).toList();
+        for (var index = 0; index < (a.length > b.length ? a.length : b.length); index++) {
+          final av = index < a.length ? a[index] : 0;
+          final bv = index < b.length ? b[index] : 0;
+          if (av != bv) return av.compareTo(bv);
+        }
+        return 0;
+      }
       if (latestBuild <= currentBuild ||
-          _compareVersions(packageInfo.version, latestVersion) > 0 ||
+          compareVersions(packageInfo.version, latestVersion) > 0 ||
           !mounted) return;
 
       var install = false;
