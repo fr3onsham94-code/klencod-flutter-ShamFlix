@@ -2853,9 +2853,8 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
         return;
       }
 
-      final releaseUri = Uri.https(
-        'api.github.com',
-        '/repos/fr3onsham94-code/klencod-flutter-ShamFlix/releases/tags/${Uri.encodeComponent(releaseTag)}',
+      final releaseUri = Uri.parse(
+        'https://api.github.com/repos/fr3onsham94-code/klencod-flutter-ShamFlix/releases/tags/${Uri.encodeComponent(releaseTag)}',
       );
       final githubClient = HttpClient();
       Map<String, dynamic> release;
