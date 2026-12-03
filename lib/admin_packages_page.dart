@@ -86,45 +86,77 @@ class _AdminPackagesPageState extends State<AdminPackagesPage> {
     }
   }
 
-  Future<void> _clearPackageContent(Map<String, dynamic> item) async {
+  Future<void> _managePackageContent(Map<String, dynamic> item) async {
     final packageId = item['id']?.toString() ?? '';
     final packageName = item['name']?.toString() ?? '';
     if (packageId.isEmpty) return;
-    final yes = await showDialog<bool>(
+
+    final action = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: packagePanel,
-        title: Text('مسح محتوى الباقة', style: TextStyle(color: packageGold)),
-        content: Text(
-          "سيتم إزالة جميع العناصر المرتبطة بباقة «$packageName» فقط. ستبقى الباقة وإعداداتها والمحتويات الأصلية في المكتبة والباقات الأخرى كما هي. مراقبة المصدر التلقائية ستبقى مفعّلة.",
-          style: TextStyle(color: AppTheme.secondaryText),
-        ),
+        title: Text('إدارة محتوى الباقة', style: TextStyle(color: packageGold)),
+        content: Text('اختر العملية المطلوبة لباقة «$packageName».',
+            style: TextStyle(color: AppTheme.secondaryText)),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text('إلغاء', style: TextStyle(color: AppTheme.secondaryText)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('مسح المحتوى', style: TextStyle(color: Colors.redAccent)),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, 'cancel'),
+              child: Text('إلغاء', style: TextStyle(color: AppTheme.secondaryText))),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, 'clean'),
+              child: const Text('تنظيف الباقة', style: TextStyle(color: Colors.orangeAccent))),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, 'delete'),
+              child: const Text('حذف المحتوى من التطبيق', style: TextStyle(color: Colors.redAccent))),
         ],
       ),
     );
-    if (yes != true) return;
+    if (action == null || action == 'cancel') return;
+
     try {
-      final rows = await AuthService.client
-          .from('content_package_items')
-          .select('id')
-          .eq('package_id', packageId);
-      final count = rows.length;
-      await AuthService.client
-          .from('content_package_items')
-          .delete()
-          .eq('package_id', packageId);
-      if (mounted) _message('تم مسح $count عنصر من الباقة، والباقة نفسها لم تُحذف');
+      final rows = await AuthService.client.from('content_package_items')
+          .select('content_id').eq('package_id', packageId)
+          .eq('content_type', widget.contentType);
+      final ids = rows.map((row) => row['content_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty).toSet().toList();
+
+      if (action == 'clean') {
+        await AuthService.client.from('content_package_items').delete()
+            .eq('package_id', packageId);
+        if (mounted) _message('تم تنظيف الباقة من ${ids.length} عنصر، والمحتوى بقي في التطبيق');
+        return;
+      }
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: packagePanel,
+          title: const Text('تأكيد الحذف النهائي', style: TextStyle(color: Colors.redAccent)),
+          content: Text(
+            'سيتم حذف ${ids.length} عنصر من التطبيق نهائياً، وليس من هذه الباقة فقط. وستُزال ارتباطاتها من جميع الباقات. لا يمكن التراجع عن هذا الإجراء.',
+            style: TextStyle(color: AppTheme.secondaryText)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text('رجوع', style: TextStyle(color: AppTheme.secondaryText))),
+            TextButton(onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('حذف نهائي', style: TextStyle(color: Colors.redAccent))),
+          ],
+        ),
+      );
+      if (confirmed != true || ids.isEmpty) return;
+
+      final table = switch (widget.contentType) {
+        'movie' => 'movies',
+        'series' => 'series',
+        'channel' => 'channels',
+        _ => '',
+      };
+      if (table.isEmpty) throw Exception('نوع المحتوى غير معروف');
+
+      for (var i = 0; i < ids.length; i += 50) {
+        final batch = ids.skip(i).take(50).toList();
+        await AuthService.client.from(table).delete().inFilter('id', batch);
+      }
+      if (mounted) _message('تم حذف ${ids.length} عنصر من التطبيق وإزالة ارتباطاتها من الباقات');
     } catch (e) {
-      if (mounted) _message('تعذر مسح محتوى الباقة: $e', isError: true);
+      if (mounted) _message('تعذر تنفيذ العملية: $e', isError: true);
     }
   }
 
@@ -228,8 +260,8 @@ class _AdminPackagesPageState extends State<AdminPackagesPage> {
                                   style: TextStyle(color: AppTheme.secondaryText)),
                               trailing: Wrap(children: [
                                 IconButton(
-                                  tooltip: 'مسح محتوى الباقة',
-                                  onPressed: () => _clearPackageContent(item),
+                                  tooltip: 'تنظيف الباقة أو حذف محتواها من التطبيق',
+                                  onPressed: () => _managePackageContent(item),
                                   icon: const Icon(Icons.cleaning_services_outlined, color: Colors.orangeAccent),
                                 ),
                                 IconButton(onPressed: () => _editPackage(existing: item),
