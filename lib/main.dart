@@ -1676,6 +1676,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
   bool _searchFocused = false;
   String? selectedPackageId;
   int gridColumns = 5;
+  double titleFontSize = 12;
   double sidebarWidth = 110;
   double sidebarButtonSize = 42;
   double sidebarButtonX = 2;
@@ -1716,14 +1717,30 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
       final key = widget.contentType == 'movie'
           ? 'movies_grid_columns'
           : 'series_grid_columns';
-      final row = await AuthService.client
+      final rows = await AuthService.client
           .from('app_settings')
-          .select('setting_value')
-          .eq('setting_key', key)
-          .maybeSingle();
-      final value = int.tryParse(row?['setting_value']?.toString() ?? '');
-      if (mounted && value != null) {
-        setState(() => gridColumns = value.clamp(2, 6).toInt());
+          .select('setting_key,setting_value')
+          .inFilter('setting_key', [
+            key,
+            widget.contentType == 'movie'
+                ? 'movies_title_font_size'
+                : 'series_title_font_size',
+          ]);
+      int? columns;
+      double? fontSize;
+      for (final row in rows) {
+        final settingKey = row['setting_key']?.toString();
+        if (settingKey == key) {
+          columns = int.tryParse(row['setting_value']?.toString() ?? '');
+        } else {
+          fontSize = double.tryParse(row['setting_value']?.toString() ?? '');
+        }
+      }
+      if (mounted) {
+        setState(() {
+          if (columns != null) gridColumns = columns!.clamp(2, 6).toInt();
+          if (fontSize != null) titleFontSize = fontSize!.clamp(9, 18).toDouble();
+        });
       }
     } catch (_) {}
   }
@@ -2213,13 +2230,16 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                             child: Text(
                               valueOf(item['title'],
                                   appText('بدون عنوان', 'Untitled', 'Başlıksız')),
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: AppTheme.color('mediaTitleText'),
                                 fontWeight: FontWeight.bold,
-                                fontSize: 12,
+                                fontSize: (titleFontSize *
+                                    (5 / gridColumns).clamp(0.78, 1.22).toDouble())
+                                    .clamp(9, 18).toDouble(),
+                                height: 1.12,
                               ),
                             ),
                           ),
@@ -4311,6 +4331,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   final Map<String, int> packageChannelCounts = {};
   String? selectedPackageId;
   int gridColumns = 5;
+  double channelTitleFontSize = 11;
   bool starting = false;
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
@@ -4339,14 +4360,27 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
 
   Future<void> _loadChannelGridColumnsSetting() async {
     try {
-      final row = await AuthService.client
+      final rows = await AuthService.client
           .from('app_settings')
-          .select('setting_value')
-          .eq('setting_key', 'channels_grid_columns')
-          .maybeSingle();
-      final value = int.tryParse(row?['setting_value']?.toString() ?? '');
-      if (mounted && value != null) {
-        setState(() => gridColumns = value.clamp(2, 6).toInt());
+          .select('setting_key,setting_value')
+          .inFilter('setting_key', [
+            'channels_grid_columns',
+            'channels_title_font_size',
+          ]);
+      int? columns;
+      double? fontSize;
+      for (final row in rows) {
+        if (row['setting_key'] == 'channels_grid_columns') {
+          columns = int.tryParse(row['setting_value']?.toString() ?? '');
+        } else {
+          fontSize = double.tryParse(row['setting_value']?.toString() ?? '');
+        }
+      }
+      if (mounted) {
+        setState(() {
+          if (columns != null) gridColumns = columns!.clamp(2, 6).toInt();
+          if (fontSize != null) channelTitleFontSize = fontSize!.clamp(9, 18).toDouble();
+        });
       }
     } catch (_) {}
   }
@@ -4782,19 +4816,22 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
               ),
             ),
             Container(
-              height: 25,
+              height: 34,
               width: double.infinity,
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 3),
               color: AppTheme.color('channelTitleBackground'),
               child: Text(
                 valueOf(channel['name'], appText('قناة', 'Channel', 'Kanal')),
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: AppTheme.color('channelTitleText'),
-                  fontSize: 11,
+                  fontSize: (channelTitleFontSize *
+                      (5 / gridColumns).clamp(0.78, 1.22).toDouble())
+                      .clamp(9, 18).toDouble(),
+                  height: 1.08,
                   fontWeight: FontWeight.w700,
                 ),
               ),
