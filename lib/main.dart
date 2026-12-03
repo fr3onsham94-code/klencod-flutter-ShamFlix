@@ -1708,6 +1708,24 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
 
   void _onSidebarSettingsChanged() {
     _loadSidebarSettings();
+    _loadGridColumnsSetting();
+  }
+
+  Future<void> _loadGridColumnsSetting() async {
+    try {
+      final key = widget.contentType == 'movie'
+          ? 'movies_grid_columns'
+          : 'series_grid_columns';
+      final row = await AuthService.client
+          .from('app_settings')
+          .select('setting_value')
+          .eq('setting_key', key)
+          .maybeSingle();
+      final value = int.tryParse(row?['setting_value']?.toString() ?? '');
+      if (mounted && value != null) {
+        setState(() => gridColumns = value.clamp(2, 6).toInt());
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadSidebarSettings() async {
@@ -4314,7 +4332,24 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
 
   void _onExternalRefresh() { _load(); }
   void _onThemeChanged() { if (mounted) setState(() {}); }
-  void _onSidebarSettingsChanged() { _loadLiveSidebarSettings(); }
+  void _onSidebarSettingsChanged() {
+    _loadLiveSidebarSettings();
+    _loadChannelGridColumnsSetting();
+  }
+
+  Future<void> _loadChannelGridColumnsSetting() async {
+    try {
+      final row = await AuthService.client
+          .from('app_settings')
+          .select('setting_value')
+          .eq('setting_key', 'channels_grid_columns')
+          .maybeSingle();
+      final value = int.tryParse(row?['setting_value']?.toString() ?? '');
+      if (mounted && value != null) {
+        setState(() => gridColumns = value.clamp(2, 6).toInt());
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
