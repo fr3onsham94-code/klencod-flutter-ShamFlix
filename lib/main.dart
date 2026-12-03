@@ -693,21 +693,84 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  void loadData() {
-    movies = SupabaseService.getMovies();
-    series = SupabaseService.getSeries();
-    anime = Future.wait([movies, series]).then((lists) {
-      final combined = <Map<String, dynamic>>[
-        ...lists[0].map((item) => {...item, '_isSeries': false}),
-        ...lists[1].map((item) => {...item, '_isSeries': true}),
-      ];
-      combined.sort((a, b) {
+  Future<List<Map<String, dynamic>>> _loadAnimeFromPackages() async {
+    try {
+      final packageRows = await AuthService.client
+          .from('content_packages')
+          .select('id,name,content_type')
+          .inFilter('content_type', ['movie', 'series']);
+      final animePackages = packageRows
+          .map((row) => Map<String, dynamic>.from(row))
+          .where((row) {
+            final name = valueOf(row['name']).toLowerCase();
+            return name.contains('أنمي') ||
+                name.contains('انمي') ||
+                name.contains('anime');
+          })
+          .toList();
+      if (animePackages.isEmpty) return [];
+
+      final byKey = <String, Map<String, dynamic>>{};
+      await Future.wait(animePackages.map((package) async {
+        final type = valueOf(package['content_type']);
+        if (type != 'movie' && type != 'series') return;
+        final packageId = valueOf(package['id']);
+        final links = await AuthService.client
+            .from('content_package_items')
+            .select('content_id')
+            .eq('package_id', packageId)
+            .eq('content_type', type);
+        final ids = links
+            .map((row) => valueOf(row['content_id']))
+            .where((id) => id.isNotEmpty)
+            .toSet()
+            .toList();
+        if (ids.isEmpty) return;
+        final table = type == 'movie' ? 'movies' : 'series';
+        final rows = await AuthService.client
+            .from(table)
+            .select()
+            .inFilter('id', ids)
+            .eq('is_published', true);
+        for (final row in rows) {
+          final item = Map<String, dynamic>.from(row);
+          final id = valueOf(item['id']);
+          if (id.isEmpty) continue;
+          byKey['$type:$id'] = {...item, '_isSeries': type == 'series'};
+        }
+      }));
+      final result = byKey.values.toList();
+      result.sort((a, b) {
         final dateA = DateTime.tryParse(valueOf(a['created_at'])) ?? DateTime(1970);
         final dateB = DateTime.tryParse(valueOf(b['created_at'])) ?? DateTime(1970);
         return dateB.compareTo(dateA);
       });
-      return combined;
-    });
+      return result;
+    } catch (_) {
+      // Keep the home page usable if package lookup is temporarily unavailable.
+      final lists = await Future.wait([movies, series]);
+      return [
+        ...lists[0]
+            .where((item) => _hasAnimeCategory(item['category']))
+            .map((item) => {...item, '_isSeries': false}),
+        ...lists[1]
+            .where((item) => _hasAnimeCategory(item['category']))
+            .map((item) => {...item, '_isSeries': true}),
+      ];
+    }
+  }
+
+  bool _hasAnimeCategory(dynamic value) {
+    final category = valueOf(value).toLowerCase();
+    return category.contains('أنمي') ||
+        category.contains('انمي') ||
+        category.contains('anime');
+  }
+
+  void loadData() {
+    movies = SupabaseService.getMovies();
+    series = SupabaseService.getSeries();
+    anime = _loadAnimeFromPackages();
     channels = SupabaseService.getChannels();
     featuredItems = Future.wait([movies, series]).then((lists) {
       final latestMovies = lists[0].take(2).map((item) => {...item, '_isSeries': false});
@@ -937,12 +1000,7 @@ class _HomePageState extends State<HomePage> {
               }
 
               final sourceItems = snapshot.data ?? [];
-              final items = title == appText('أحدث الأنمي', 'Latest Anime', 'En Yeni Animeler')
-                  ? sourceItems.where((item) {
-                      final category = valueOf(item['category']).toLowerCase();
-                      return category.contains('أنمي') || category.contains('انمي') || category.contains('anime');
-                    }).toList()
-                  : sourceItems;
+              final items = sourceItems;
 
               if (items.isEmpty) {
                 return Center(
