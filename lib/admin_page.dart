@@ -954,8 +954,8 @@ class _AdminPageState extends State<AdminPage> {
           children: [themePaletteSection()],
         ),
         _settingsExpansion(
-          title: 'القائمة العلوية وقائمة الباقات',
-          subtitle: 'التحكم بحجم زر القائمة وعرضها والخطوط والأيقونات',
+          title: 'إعدادات القائمة العائمة وقائمة الباقات',
+          subtitle: 'التحكم بحجم زر القائمة العائمة وعرضها والخطوط والأيقونات',
           icon: Icons.menu_open,
           children: [_sidebarSettingsCard()],
         ),
@@ -2327,7 +2327,7 @@ class _AdminPageState extends State<AdminPage> {
     setState(()=>{sidebarWidth=(p.getDouble('shamflix_catalog_sidebar_width')??110).clamp(90,160).toDouble(),sidebarButtonSize=(p.getDouble('shamflix_catalog_sidebar_button')??42).clamp(34,56).toDouble(),packageFontSize=(p.getDouble('shamflix_catalog_package_font')??11).clamp(9,15).toDouble(),sectionFontSize=(p.getDouble('shamflix_catalog_section_font')??12).clamp(10,16).toDouble(),packageIconSize=(p.getDouble('shamflix_catalog_package_icon')??15).clamp(12,22).toDouble(),packageItemHeight=(p.getDouble('shamflix_catalog_package_height')??38).clamp(30,60).toDouble()});
   }
   Widget _sidebarSettingsCard()=>Card(color:adminPanel,child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text('إعدادات زر القائمة العلوية وقائمة الباقات',style:TextStyle(color:adminGold,fontWeight:FontWeight.bold)),
+    Text('إعدادات زر القائمة العائمة وقائمة الباقات',style:TextStyle(color:adminGold,fontWeight:FontWeight.bold)),
     const SizedBox(height: 6),
     Text('تُطبّق هذه القيم على زر فتح القائمة المنسدلة وقائمة الباقات في الأفلام والمسلسلات والبث المباشر. التغيير يظهر مباشرة.',style:TextStyle(color:adminSecondaryText,fontSize:11,height:1.5)),
     for(final item in <List<dynamic>>[
