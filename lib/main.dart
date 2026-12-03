@@ -7226,11 +7226,50 @@ class ShamFlixSearch extends SearchDelegate {
 
   Widget results(BuildContext context) {
     if (query.trim().isEmpty && categoryFilter == 'الكل' && yearFilter.trim().isEmpty) {
-      return Center(
-        child: Text(
-          'اكتب اسم الفيلم أو المسلسل أو استخدم التصفية',
-          style: TextStyle(color: Colors.white70),
-        ),
+      return FutureBuilder<List<String>>(
+        future: () async {
+          final movies = await SupabaseService.getMovies();
+          final series = await SupabaseService.getSeries();
+          final categories = <String>{};
+          for (final item in [...movies, ...series]) {
+            categories.addAll(valueOf(item['category'])
+                .split(RegExp(r'[,،|;؛]+'))
+                .map((value) => value.trim())
+                .where((value) => value.isNotEmpty));
+          }
+          return categories.toList()..sort();
+        }(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return Center(child: CircularProgressIndicator(color: gold));
+          }
+          final categories = snapshot.data ?? [];
+          if (categories.isEmpty) {
+            return Center(
+              child: Text('ما في تصنيفات متوفرة حالياً', style: TextStyle(color: Colors.white70)),
+            );
+          }
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text('اختر تصنيفاً', style: TextStyle(color: gold, fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: categories.map((category) => ActionChip(
+                  label: Text(category, style: TextStyle(color: Colors.white)),
+                  backgroundColor: panel,
+                  side: BorderSide(color: gold.withOpacity(0.45)),
+                  onPressed: () {
+                    categoryFilter = category;
+                    showResults(context);
+                  },
+                )).toList(),
+              ),
+            ],
+          );
+        },
       );
     }
 
