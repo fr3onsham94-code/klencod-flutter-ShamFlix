@@ -10,8 +10,9 @@ class SupabaseService {
       'sb_publishable_jxbDM61BDq3koMOoij_fdw_4xfFiUL7';
 
   static Future<List<Map<String, dynamic>>> _getData(
-    String table,
-  ) async {
+    String table, {
+    int? limit,
+  }) async {
     final uri = Uri.parse(
       '$projectUrl/rest/v1/$table',
     ).replace(
@@ -19,6 +20,7 @@ class SupabaseService {
         'select': '*',
         'is_published': 'eq.true',
         'order': 'created_at.desc',
+        if (limit != null) 'limit': limit.toString(),
       },
     );
 
@@ -144,12 +146,12 @@ class SupabaseService {
     });
   }
 
-  static Future<List<Map<String, dynamic>>> getMovies() {
-    return _getData('movies');
+  static Future<List<Map<String, dynamic>>> getMovies({int? limit}) {
+    return _getData('movies', limit: limit);
   }
 
-  static Future<List<Map<String, dynamic>>> getSeries() {
-    return _getData('series');
+  static Future<List<Map<String, dynamic>>> getSeries({int? limit}) {
+    return _getData('series', limit: limit);
   }
 
   static Future<List<Map<String, dynamic>>> getChannels() {
