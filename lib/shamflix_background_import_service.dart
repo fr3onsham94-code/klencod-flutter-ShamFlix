@@ -301,7 +301,7 @@ class ShamFlixBackgroundImportService {
     }
     final packages = (job['package_ids'] as List? ?? []).map((v) => v.toString()).toList();
     final categories = (job['categories'] as List? ?? []).map((v) => v.toString()).toList();
-    final rows = await AuthService.client.from(table).select('id,title,release_year');
+    final rows = await AuthService.client.from(table).select('id,title,release_year,source_page_url');
     final known = rows.map((v) => Map<String, dynamic>.from(v)).toList();
     final blockedRows = await AuthService.client
         .from('blocked_content_titles')
@@ -331,7 +331,10 @@ class ShamFlixBackgroundImportService {
           throw Exception('SHAMFLIX_BLOCKED_TITLE');
         }
         final year = int.tryParse(item['release_year']?.toString() ?? '');
-        final duplicate = known.any((record) {
+        final sourceAlreadyExists = itemUrl.trim().isNotEmpty && known.any(
+          (record) => record['source_page_url']?.toString().trim() == itemUrl.trim(),
+        );
+        final duplicate = sourceAlreadyExists || known.any((record) {
           final existingTitle = record['title']?.toString().trim() ?? '';
           final score = existingTitle.isEmpty
               ? 0.0
@@ -422,12 +425,18 @@ class ShamFlixBackgroundImportService {
             }
             await _saveAkwamEpisodes(id, item['page_url']?.toString() ?? '', job['publish'] == true);
           }
-          known.add({'id': id, 'title': title, 'release_year': year});
+          known.add({
+            'id': id, 'title': title, 'release_year': year,
+            'source_page_url': sourcePageUrl,
+          });
           job['imported'] = (job['imported'] as int) + 1;
         }
       } catch (e) {
         if (e.toString().contains('SHAMFLIX_BLOCKED_TITLE') ||
             e.toString().contains('قائمة الحظر')) {
+          job['duplicates'] = (job['duplicates'] as int) + 1;
+        } else if (e.toString().contains('23505') ||
+            e.toString().contains('source_page_url_unique')) {
           job['duplicates'] = (job['duplicates'] as int) + 1;
         } else {
           job['failed'] = (job['failed'] as int) + 1;
