@@ -37,6 +37,11 @@ class _ContentImportPageState extends State<ContentImportPage> {
   String? error;
   Timer? _backgroundJobTimer;
   Map<String, dynamic>? backgroundJob;
+  Map<String, dynamic>? scanJob;
+  String? _restoredScanJobId;
+  String? _scannedCategoryUrl;
+  String? _scannedContentType;
+  int? _scannedPageLimit;
   final List<Map<String, dynamic>> _scanQueue = [];
   bool _drainingScanQueue = false;
   bool _manualScanLeaseHeld = false;
@@ -116,32 +121,73 @@ class _ContentImportPageState extends State<ContentImportPage> {
   }
 
   Future<void> _refreshBackgroundJob() async {
-    final job = await ShamFlixBackgroundImportService.currentJob();
+    final allJobs = await ShamFlixBackgroundImportService.jobs();
     if (!mounted) return;
-    final status = job?['status']?.toString();
-    if (job == null || !['queued', 'running'].contains(status)) {
-      _backgroundJobTimer?.cancel();
-      _backgroundJobTimer = null;
+
+    Map<String, dynamic>? pickJob(
+      Iterable<Map<String, dynamic>> source,
+    ) {
+      final list = source.toList();
+      for (final job in list) {
+        if (job['status'] == 'running') return job;
+      }
+      for (final job in list) {
+        if (job['status'] == 'queued') return job;
+      }
+      return list.isEmpty ? null : list.first;
     }
+
+    final imports = allJobs.where((job) => job['scan_only'] != true);
+    final scans = allJobs.where((job) => job['scan_only'] == true);
+    final import = pickJob(imports);
+    final scan = pickJob(scans);
+    final importStatus = import?['status']?.toString();
+    final scanStatus = scan?['status']?.toString();
+    final hasActiveJob = [importStatus, scanStatus]
+        .any((status) => status == 'queued' || status == 'running');
+
     setState(() {
-      backgroundJob = job;
-      if (job?['scan_only'] == true && status == 'completed') {
-        final restored = (job?['items'] as List? ?? [])
+      backgroundJob = import;
+      scanJob = scan;
+
+      final scanId = scan?['id']?.toString();
+      if (scan != null &&
+          scanStatus == 'completed' &&
+          scanId != null &&
+          scanId != _restoredScanJobId) {
+        _restoredScanJobId = scanId;
+        final restored = (scan['items'] as List? ?? [])
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
             .toList();
         items = restored;
         selected
           ..clear()
-          ..addAll(restored.map((item) => item['page_url']?.toString() ?? '')
+          ..addAll(restored
+              .map((item) => item['page_url']?.toString() ?? '')
               .where((value) => value.isNotEmpty));
-        final savedType = job?['content_type']?.toString();
-        if (savedType == 'movie' || savedType == 'series') type = savedType!;
-        final savedUrl = job?['category_url']?.toString() ?? '';
+        final savedType = scan['content_type']?.toString();
+        if (savedType == 'movie' || savedType == 'series') {
+          type = savedType!;
+        }
+        final savedUrl = scan['category_url']?.toString() ?? '';
         if (savedUrl.isNotEmpty) url.text = savedUrl;
+        _scannedCategoryUrl = savedUrl;
+        _scannedContentType = savedType;
+        _scannedPageLimit = (scan['page_limit'] as num?)?.toInt();
         previewExpanded = restored.isNotEmpty;
       }
     });
+
+    if (hasActiveJob) {
+      _backgroundJobTimer ??= Timer.periodic(
+        const Duration(seconds: 3),
+        (_) => _refreshBackgroundJob(),
+      );
+    } else {
+      _backgroundJobTimer?.cancel();
+      _backgroundJobTimer = null;
+    }
   }
 
   Future<void> _choosePackages() async {
@@ -223,28 +269,45 @@ class _ContentImportPageState extends State<ContentImportPage> {
       ),
     );
     if (confirmed != true) return;
-    await ShamFlixBackgroundImportService.cancel();
+    final jobId = backgroundJob?['id']?.toString();
+    if (jobId != null && jobId.isNotEmpty) {
+      await ShamFlixBackgroundImportService.cancelJob(jobId);
+    }
     await _refreshBackgroundJob();
     if (mounted) message('تم إرسال طلب إيقاف الاستيراد');
   }
 
-  Future<void> startBackgroundImport() async {
+  Future<void> startBackgroundImport({bool useScannedItems = false}) async {
+    if (_backgroundImportRunning) {
+      message('هناك عملية استيراد قيد التنفيذ بالفعل. يمكنك فحص رابط آخر بالتوازي.', true);
+      return;
+    }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
     final requestedUrl = url.text.trim();
     final requestedPages = int.tryParse(pageCount.text.trim()) ?? 1;
-    final chosen = requestedUrl.isEmpty
-        ? items.where((e) => selected.contains(e['page_url']?.toString())).toList().reversed.toList()
+    final chosen = useScannedItems
+        ? items
+            .where((item) => selected.contains(item['page_url']?.toString()))
+            .toList()
+            .reversed
+            .toList()
         : <Map<String, dynamic>>[];
+    final jobUrl = useScannedItems ? '' : requestedUrl;
+
     if (packageIds.isEmpty) {
       message('اختر باقة واحدة على الأقل', true);
       return;
     }
-    if (requestedUrl.isNotEmpty && (requestedPages < 1 || requestedPages > 100)) {
+    if (!useScannedItems && requestedUrl.isEmpty) {
+      message('أدخل رابط القسم للاستيراد المباشر', true);
+      return;
+    }
+    if (requestedPages < 1 || requestedPages > 100) {
       message('عدد الصفحات يجب أن يكون بين 1 و100', true);
       return;
     }
-    if (requestedUrl.isEmpty && chosen.isEmpty) {
-      message('أدخل رابط القسم لإجراء الفحص بالخلفية أو حدد عناصر مفحوصة', true);
+    if (useScannedItems && chosen.isEmpty) {
+      message('حدد عنصراً واحداً على الأقل من نتائج الفحص', true);
       return;
     }
     try {
@@ -258,13 +321,17 @@ class _ContentImportPageState extends State<ContentImportPage> {
         monitorMovies: monitorMovies,
         seriesMonitorInterval: monitorInterval,
         movieMonitorInterval: movieMonitorInterval,
-        categoryUrl: requestedUrl,
+        categoryUrl: jobUrl,
         pageLimit: requestedPages,
       );
       await _refreshBackgroundJob();
-      if (!mounted) return;
-      _backgroundJobTimer ??= Timer.periodic(const Duration(seconds: 3), (_) => _refreshBackgroundJob());
-      message('تمت إضافة رابط القسم إلى طابور الخلفية. سيجري الفحص ثم الاستيراد حتى بعد مغادرة التطبيق.');
+      _backgroundJobTimer ??= Timer.periodic(
+        const Duration(seconds: 3),
+        (_) => _refreshBackgroundJob(),
+      );
+      message(useScannedItems
+          ? 'تم إرسال نتائج الفحص المحددة إلى الاستيراد بالخلفية.'
+          : 'بدأ الاستيراد المباشر بالخلفية. سيجري فحص الرابط ثم إضافة المحتوى تلقائياً.');
     } catch (e) {
       message(e.toString().replaceFirst('Exception: ', ''), true);
     }
@@ -288,9 +355,22 @@ class _ContentImportPageState extends State<ContentImportPage> {
     return status == 'queued' || status == 'running';
   }
 
+  bool get _backgroundScanRunning {
+    final status = scanJob?['status']?.toString();
+    return status == 'queued' || status == 'running';
+  }
+
+  bool get _preflightReady {
+    final requestedPages = int.tryParse(pageCount.text.trim()) ?? 1;
+    return _scannedCategoryUrl == url.text.trim() &&
+        _scannedContentType == type &&
+        _scannedPageLimit == requestedPages &&
+        scanJob?['status'] == 'completed';
+  }
+
   Future<void> scan() async {
-    if (importing || _backgroundImportRunning) {
-      message('انتظر انتهاء مهمة الخلفية الحالية قبل إرسال فحص جديد.', true);
+    if (scanning || _backgroundScanRunning) {
+      message('يوجد فحص آخر قيد التنفيذ حالياً.', true);
       return;
     }
     if (category.text.trim().isNotEmpty) _addCategoriesFromInput();
@@ -305,6 +385,14 @@ class _ContentImportPageState extends State<ContentImportPage> {
       return;
     }
     try {
+      setState(() {
+        items = [];
+        selected.clear();
+        previewExpanded = false;
+        _scannedCategoryUrl = null;
+        _scannedContentType = null;
+        _scannedPageLimit = null;
+      });
       await ShamFlixBackgroundImportService.start(
         items: const [],
         packageIds: const [],
@@ -319,20 +407,27 @@ class _ContentImportPageState extends State<ContentImportPage> {
         pageLimit: requestedPages,
         scanOnly: true,
       );
-      if (!mounted) return;
-      setState(() {
-        items = [];
-        selected.clear();
-        previewExpanded = false;
-      });
       await _refreshBackgroundJob();
       _backgroundJobTimer ??= Timer.periodic(
-        const Duration(seconds: 3), (_) => _refreshBackgroundJob(),
+        const Duration(seconds: 3),
+        (_) => _refreshBackgroundJob(),
       );
-      message('تم إرسال الفحص إلى الخلفية. ستظهر النتائج هنا عند اكتماله حتى لو غادرت الصفحة.');
+      message('بدأ فحص الرابط. يمكنك متابعة الاستيراد الجاري بالتوازي، وستظهر النتائج هنا عند اكتمال الفحص.');
     } catch (e) {
       message(e.toString().replaceFirst('Exception: ', ''), true);
     }
+  }
+
+  Future<void> scanThenImport() async {
+    if (!_preflightReady) {
+      await scan();
+      return;
+    }
+    if (items.isEmpty || selected.isEmpty) {
+      message('اكتمل الفحص ولم يتم العثور على عناصر قابلة للاستيراد.', true);
+      return;
+    }
+    await startBackgroundImport(useScannedItems: true);
   }
 
   Future<void> _drainScanQueue() async {
@@ -984,7 +1079,15 @@ class _ContentImportPageState extends State<ContentImportPage> {
                 ],
                 onChanged: scanning || importing ? null : (v) async {
                   if (v == null) return;
-                  setState(() { type = v; items = []; selected.clear(); packageIds.clear(); });
+                  setState(() {
+                    type = v;
+                    items = [];
+                    selected.clear();
+                    packageIds.clear();
+                    _scannedCategoryUrl = null;
+                    _scannedContentType = null;
+                    _scannedPageLimit = null;
+                  });
                   await loadPackages();
                 },
               ),
@@ -1108,15 +1211,68 @@ class _ContentImportPageState extends State<ContentImportPage> {
                     },
                   ),
               ],
-              OutlinedButton.icon(
-                onPressed: importing || _backgroundImportRunning ? null : scan,
-                icon: _backgroundImportRunning
-                    ? const Icon(Icons.hourglass_top)
-                    : const Icon(Icons.travel_explore),
-                label: Text(_backgroundImportRunning
-                    ? 'الفحص يعمل بالخلفية...'
-                    : 'فحص القسم بالخلفية وجلب النتائج'),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: scanning ||
+                              _backgroundScanRunning ||
+                              (_preflightReady && _backgroundImportRunning)
+                          ? null
+                          : scanThenImport,
+                      icon: _backgroundScanRunning
+                          ? const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(_preflightReady
+                              ? Icons.cloud_upload_outlined
+                              : Icons.travel_explore),
+                      label: Text(_preflightReady
+                          ? 'استيراد نتائج الفحص'
+                          : 'فحص ثم استيراد'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: accent,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: importing || _backgroundImportRunning
+                          ? null
+                          : () => startBackgroundImport(),
+                      icon: const Icon(Icons.downloading_outlined),
+                      label: const Text('استيراد مباشر'),
+                    ),
+                  ),
+                ],
               ),
+              if (_backgroundScanRunning && scanJob != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    scanJob!['message']?.toString() ?? 'جارٍ فحص الرابط...',
+                    style: TextStyle(
+                      color: AppTheme.secondaryText,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              if (_preflightReady)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    'اكتمل الفحص: تم العثور على ${items.length} عنصر. راجع النتائج وحدد ما تريد استيراده ثم اضغط «استيراد نتائج الفحص».',
+                    style: TextStyle(
+                      color: AppTheme.secondaryText,
+                      fontSize: 11,
+                      height: 1.5,
+                    ),
+                  ),
+                ),
               Text('يفحص عدد الصفحات الذي تحدده (حتى 100 صفحة) ويجمع حتى ' + ContentCategoryImportService.maxItems.toString() +
                   ' عنصر على دفعات لتخفيف الضغط على الموقع والجهاز. في أكوام ينتقل تلقائياً من الصفحة الأولى إلى التالية بتغيير رقم page. قد تحتاج المواقع المعتمدة على JavaScript أو التي تمنع القراءة إلى محلّل خاص.',
                 style: TextStyle(color: AppTheme.secondaryText, fontSize: 11, height: 1.5)),
@@ -1173,19 +1329,7 @@ class _ContentImportPageState extends State<ContentImportPage> {
                 ],
               ),
             ),
-            FilledButton.icon(
-              onPressed: scanning || importing || _backgroundImportRunning || selected.isEmpty ? null : importSelected,
-              icon: importing ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.cloud_upload_outlined),
-              label: Text(importing ? 'جارٍ الاستيراد...' : 'استيراد ونشر ' + selected.length.toString() + ' عنصر'),
-              style: FilledButton.styleFrom(backgroundColor: accent, foregroundColor: Colors.white),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: scanning || importing || selected.isEmpty ? null : startBackgroundImport,
-              icon: const Icon(Icons.downloading_outlined),
-              label: const Text('إرسال مهمة استيراد للخلفية'),
-            ),
+
             if (backgroundJob != null)
               Card(
                 color: panel,
