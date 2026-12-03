@@ -4466,6 +4466,10 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
             title: valueOf(channel['name'], appText('قناة', 'Channel', 'Kanal')),
             servers: servers,
             progressKey: 'channel-$id',
+            channelQueue: List<Map<String, dynamic>>.from(channels),
+            channelIndex: channels.indexWhere(
+              (item) => valueOf(item['id']) == id,
+            ),
             embedded: false,
           ),
         ),
@@ -4766,6 +4770,8 @@ class ShamFlixPlayerPage extends StatefulWidget {
   final String contentId;
   final List<Map<String, dynamic>> episodeQueue;
   final int episodeIndex;
+  final List<Map<String, dynamic>> channelQueue;
+  final int channelIndex;
   final bool embedded;
   final VoidCallback? onClose;
   final Map<String, String> headers;
@@ -4781,6 +4787,8 @@ class ShamFlixPlayerPage extends StatefulWidget {
     this.contentId = '',
     this.episodeQueue = const [],
     this.episodeIndex = -1,
+    this.channelQueue = const [],
+    this.channelIndex = -1,
     this.embedded = false,
     this.onClose,
     this.headers = const {},
@@ -4810,6 +4818,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   int videoFitMode = 0; // 0: احتواء، 1: ملء مع قص، 2: تمديد.
   late int currentServerIndex;
   late List<Map<String, dynamic>> _runtimeServers;
+  late int _currentChannelIndex;
+  String _currentChannelTitle = '';
   final Set<int> _failedServers = <int>{};
   bool _failoverInProgress = false;
   bool _sourceRefreshAttempted = false;
@@ -4834,6 +4844,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   void initState() {
     super.initState();
     _runtimeServers = widget.servers.map((server) => Map<String, dynamic>.from(server)).toList();
+    _currentChannelIndex = widget.channelIndex;
+    _currentChannelTitle = widget.title;
     currentServerIndex = _runtimeServers.isEmpty
         ? 0
         : widget.initialServerIndex.clamp(0, _runtimeServers.length - 1).toInt();
@@ -5395,6 +5407,112 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     }
   }
 
+  Future<bool> _playNextChannelAfterFailure() async {
+    if (widget.channelQueue.isEmpty || _currentChannelIndex < 0 ||
+        _currentChannelIndex >= widget.channelQueue.length - 1) {
+      return false;
+    }
+
+    final failedTitle = _currentChannelTitle;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('القناة متوقفة: $failedTitle — جارٍ الانتقال للقناة التالية'),
+          backgroundColor: Colors.red.shade800,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+
+    for (var nextIndex = _currentChannelIndex + 1;
+        nextIndex < widget.channelQueue.length;
+        nextIndex++) {
+      if (!mounted) return false;
+      final channel = widget.channelQueue[nextIndex];
+      final id = valueOf(channel['id']).trim();
+      if (id.isEmpty) continue;
+
+      try {
+        final servers = await SupabaseService.getPlaybackServers(
+          contentType: 'channel',
+          contentId: id,
+        );
+        final playable = servers.where((server) =>
+          StreamSourceDetector.isDirectMediaUrl(
+            valueOf(server['stream_url']).trim(),
+          )).toList();
+        final candidates = playable.isNotEmpty ? playable : servers;
+        final first = candidates.cast<Map<String, dynamic>?>().firstWhere(
+          (server) => server != null &&
+              valueOf(server['stream_url']).trim().isNotEmpty &&
+              StreamSourceDetector.isDirectMediaUrl(
+                valueOf(server['stream_url']).trim(),
+              ),
+          orElse: () => null,
+        );
+        final nextUrl = valueOf(first?['stream_url']).trim();
+        if (nextUrl.isEmpty) continue;
+
+        _runtimeServers = candidates
+            .map((server) => Map<String, dynamic>.from(server))
+            .toList();
+        _failedServers.clear();
+        currentServerIndex = _runtimeServers.indexWhere(
+          (server) => valueOf(server['stream_url']).trim() == nextUrl,
+        );
+        if (currentServerIndex < 0) currentServerIndex = 0;
+        _currentChannelIndex = nextIndex;
+        _currentChannelTitle = valueOf(
+          channel['name'],
+          appText('قناة', 'Channel', 'Kanal'),
+        );
+        _sourceRefreshAttempted = false;
+        _currentPlaybackUrl = nextUrl;
+        _qualityMasterUrl = nextUrl;
+        _qualityMasterServerIndex = currentServerIndex;
+        _selectedQualityVariant = null;
+        _qualityVariants = const [];
+        if (mounted) {
+          setState(() {
+            opening = true;
+            error = null;
+            controlsVisible = true;
+          });
+        }
+
+        await player.open(
+          Media(nextUrl, httpHeaders: _headersForServer(currentServerIndex)),
+        ).timeout(const Duration(seconds: 20));
+        if (!mounted) return false;
+        await _savePreferredServer();
+        setState(() {
+          opening = false;
+          error = null;
+        });
+        _showControls();
+        unawaited(_loadHlsQualityVariants());
+        return true;
+      } catch (_) {
+        // Skip an unavailable channel and continue with the next one.
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        opening = false;
+        error = null;
+        controlsVisible = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('لا توجد قنوات متاحة حالياً ضمن هذه الباقة'),
+          backgroundColor: Color(0xFF292929),
+        ),
+      );
+    }
+    return false;
+  }
+
   Future<void> _handlePlaybackError(String message) async {
     if (!mounted || _failoverInProgress) return;
     if (_runtimeServers.length > 1) {
@@ -5538,6 +5656,13 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       } finally {
         _failoverInProgress = false;
       }
+    }
+
+    if (widget.channelQueue.isNotEmpty) {
+      _failoverInProgress = true;
+      final moved = await _playNextChannelAfterFailure();
+      _failoverInProgress = false;
+      if (moved || !mounted) return;
     }
 
     if (!mounted) return;
@@ -6186,7 +6311,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                widget.title,
+                                                _currentChannelTitle,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
