@@ -37,6 +37,44 @@ class _BackgroundImportStatusPageState extends State<BackgroundImportStatusPage>
     });
   }
 
+  int get _finishedCount => _jobs
+      .where((job) => const {'completed', 'failed', 'cancelled'}
+          .contains(job['status']?.toString()))
+      .length;
+
+  Future<void> _clearFinishedJobs() async {
+    if (_finishedCount == 0) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppTheme.panel,
+        title: const Text('تنظيف سجل العمليات'),
+        content: Text(
+          'سيتم حذف سجلات العمليات المكتملة أو الفاشلة أو الملغاة فقط ($_finishedCount). '
+          'لن يتم حذف أي عملية جارية أو محتوى مستورد أو روابط باقات.',
+          style: TextStyle(color: AppTheme.text),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('تنظيف السجل'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final removed = await ShamFlixBackgroundImportService.clearFinishedJobs();
+    await _refresh();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('تم حذف $removed من سجلات العمليات المنتهية')),
+    );
+  }
+
   String _status(String? value) {
     switch (value) {
       case 'queued': return 'بانتظار التنفيذ';
@@ -65,6 +103,12 @@ class _BackgroundImportStatusPageState extends State<BackgroundImportStatusPage>
           backgroundColor: AppTheme.background,
           title: Text('حالات الاستيراد', style: TextStyle(color: accent)),
           actions: [
+            IconButton(
+              tooltip: 'تنظيف السجل المنتهي',
+              onPressed: _finishedCount == 0 ? null : _clearFinishedJobs,
+              icon: Icon(Icons.delete_sweep_outlined,
+                  color: _finishedCount == 0 ? AppTheme.secondaryText : accent),
+            ),
             IconButton(
               tooltip: 'تحديث',
               onPressed: _refresh,
