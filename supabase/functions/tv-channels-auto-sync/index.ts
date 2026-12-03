@@ -86,7 +86,7 @@ function canonicalKey(_tvgId: string, name: string, _sourceId: string): string {
 function websiteSourceConfig(sourceKey: string): { adapter: string; targetPackageId?: string } | null {
   const parts = sourceKey.split(":");
   if (parts.length !== 4 || parts[0] !== "website") return null;
-  const adapter = parts[1] === "aloula" ? "aloula" : "auto";
+  const adapter = parts[1] === "aloula" ? "aloula" : parts[1] === "gist" ? "gist" : "auto";
   const targetPackageId = parts[2] && parts[2] !== "auto" ? parts[2] : undefined;
   return { adapter, targetPackageId };
 }
@@ -350,11 +350,77 @@ async function fetchNumberedHlsChannels(source: PlaylistSource) {
   return found;
 }
 
+async function fetchGistJson(source: PlaylistSource): Promise<ReturnType<typeof parseM3u>> {
+  let current = new URL(source.url);
+  let response: Response | null = null;
+  for (let hop = 0; hop <= 3; hop++) {
+    await validatePublicPlaylistUrl(current);
+    response = await fetch(current.toString(), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(45000),
+      headers: {
+        "User-Agent": "ShamFlix-TV-Aggregator/1.0",
+        "Accept": "application/json,text/plain,*/*",
+      },
+    });
+    if (response.status < 300 || response.status >= 400) break;
+    const location = response.headers.get("location");
+    if (!location || hop === 3) throw new Error(source.id + " returned an invalid or excessive Gist redirect");
+    current = new URL(location, current);
+  }
+  if (!response) throw new Error(source.id + " did not return a Gist response");
+  if (!response.ok) throw new Error(source.id + " returned HTTP " + response.status);
+  const body = await response.text();
+  if (new TextEncoder().encode(body).length > MAX_PLAYLIST_BYTES) {
+    throw new Error(source.id + " channel JSON exceeds size limit");
+  }
+  let parsed: any;
+  try { parsed = JSON.parse(body); }
+  catch { throw new Error(source.id + " did not return valid channel JSON"); }
+  const channels = Array.isArray(parsed) ? parsed :
+    Array.isArray(parsed?.channels) ? parsed.channels :
+    Array.isArray(parsed?.data) ? parsed.data : [];
+  if (!channels.length) throw new Error(source.id + " JSON contains no channel entries");
+
+  const entries: ReturnType<typeof parseM3u> = [];
+  for (let position = 0; position < Math.min(channels.length, MAX_ENTRIES_PER_SOURCE); position++) {
+    const item = channels[position];
+    if (!item || typeof item !== "object") continue;
+    const name = clean(item.name || item.title || item["tvg-name"]);
+    const rawUrl = clean(item.url || item.stream_url || item.streamUrl || item.link);
+    const url = safeStreamUrl(rawUrl);
+    if (!name || !url) continue;
+    const groupTitle = clean(item.category || item.group || item.group_title || item.groupTitle);
+    const logo = clean(item.logo || item.logo_url || item.thumbnail || item.image);
+    const tvgId = clean(item.id || item.tvg_id || item.tvgId);
+    const tvgLanguage = clean(item.language || item.tvg_language || "");
+    const tvgCountry = clean(item.country || item.tvg_country || "");
+    entries.push({
+      sourceId: source.id,
+      sourceName: source.name,
+      key: canonicalKey(tvgId, name, source.id),
+      name,
+      nameEn: name,
+      tvgId,
+      logo,
+      category: categoryOf(groupTitle, name),
+      url,
+      position,
+      tvgLanguage,
+      tvgCountry,
+      groupTitle,
+    });
+  }
+  if (!entries.length) throw new Error(source.id + " contained no supported direct HLS/DASH stream URLs");
+  return entries;
+}
+
 async function fetchPlaylist(source: PlaylistSource, db: any) {
   if (/\/UMStream\/\d+\/index\.m3u8?$/i.test(new URL(source.url).pathname)) {
     return await fetchNumberedHlsChannels(source);
   }
   if (source.sourceType === "website") {
+    if (source.websiteAdapter === "gist") return await fetchGistJson(source);
     return source.websiteAdapter === "aloula"
       ? await fetchAloulaWebsite(source)
       : await fetchGenericWebsite(source);
@@ -1123,7 +1189,7 @@ async function syncChannels(db: any, runId?: string) {
         referer: "https://www.aloula.sa/",
         origin: "https://www.aloula.sa",
       });
-    } else {
+    } else if (source.websiteAdapter !== "gist") {
       try {
         const pageUrl = new URL(source.url);
         websitePlaybackHeaders.set(source.id, {
@@ -1330,7 +1396,7 @@ async function syncChannels(db: any, runId?: string) {
     const uniqueStreams = [...new Map(entries.map(e => [e.sourceId + "|" + e.url,e])).values()];
     // Website-imported channels receive only the package selected by the owner
     // in the per-channel review dialog; do not auto-assign country/category packages.
-    if (uniqueStreams.every(e => e.sourceId.startsWith("website:"))) {
+    if (uniqueStreams.every(e => e.sourceId.startsWith("website:") && !e.sourceId.startsWith("website:gist:"))) {
       memberships.set(key, new Set<string>());
       continue;
     }
