@@ -5510,7 +5510,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         ),
       );
     }
-    return false;
+    // Keep the player open even when every remaining channel is unavailable.
+    return true;
   }
 
   Future<void> _handlePlaybackError(String message) async {
