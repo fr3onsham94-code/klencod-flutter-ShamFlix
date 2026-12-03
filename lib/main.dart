@@ -2876,6 +2876,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
       var installAfterDialog = false;
       await showDialog<void>(
         context: context,
+        barrierDismissible: !forceUpdate,
         builder: (dialogContext) => AlertDialog(
           backgroundColor: panel,
           title: Text('يتوفر تحديث جديد', style: TextStyle(color: gold)),
