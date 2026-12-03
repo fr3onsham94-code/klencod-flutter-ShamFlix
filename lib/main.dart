@@ -653,8 +653,8 @@ class _HomePageState extends State<HomePage> {
       final releaseTag = value is Map
           ? value['release_tag']?.toString().trim() ?? ''
           : '';
-      if (value is! Map || value['published'] != true ||
-          value['force_update'] != true || releaseTag.isEmpty) return;
+      if (value is! Map || value['published'] != true || releaseTag.isEmpty) return;
+      final forceUpdate = value['force_update'] == true;
 
       final uri = Uri.parse(
         'https://api.github.com/repos/fr3onsham94-code/klencod-flutter-ShamFlix/releases/tags/${Uri.encodeComponent(releaseTag)}',
@@ -710,23 +710,33 @@ class _HomePageState extends State<HomePage> {
       var install = false;
       await showDialog<void>(
         context: context,
-        barrierDismissible: false,
+        barrierDismissible: !forceUpdate,
         builder: (dialogContext) => PopScope(
-          canPop: false,
+          canPop: !forceUpdate,
           child: AlertDialog(
             backgroundColor: panel,
-            title: Text('تحديث إجباري متوفر', style: TextStyle(color: gold)),
+            title: Text(
+              forceUpdate ? 'تحديث إجباري متوفر' : 'يتوفر تحديث جديد',
+              style: TextStyle(color: gold),
+            ),
             content: Text(
-              'لازم تحدّث ShamFlix للمتابعة. الإصدار الجديد: $latestVersion',
+              forceUpdate
+                  ? 'لازم تحدّث ShamFlix للمتابعة. الإصدار الجديد: $latestVersion'
+                  : 'يتوفر إصدار جديد من ShamFlix: $latestVersion',
               style: TextStyle(color: homeText),
             ),
             actions: [
+              if (!forceUpdate)
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('لاحقاً'),
+                ),
               FilledButton(
                 onPressed: () {
                   install = true;
                   Navigator.pop(dialogContext);
                 },
-                child: const Text('تنزيل وتثبيت التحديث'),
+                child: Text(forceUpdate ? 'تحديث إجباري - تنزيل وتثبيت' : 'تنزيل وتثبيت'),
               ),
             ],
           ),
