@@ -639,6 +639,136 @@ class _HomePageState extends State<HomePage> {
     authRefreshNotifier.addListener(onAuthChanged);
     localProfileRefreshNotifier.addListener(onProfileChanged);
     channelRefreshNotifier.addListener(onChannelsChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_checkMandatoryUpdateOnLaunch());
+    });
+  }
+
+  Future<void> _checkMandatoryUpdateOnLaunch() async {
+    if (!AuthService.isInitialized || !mounted) return;
+    try {
+      final row = await AuthService.client.from('app_settings')
+          .select('setting_value').eq('setting_key', 'app_update').maybeSingle();
+      final value = row?['setting_value'];
+      final releaseTag = value is Map
+          ? value['release_tag']?.toString().trim() ?? ''
+          : '';
+      if (value is! Map || value['published'] != true ||
+          value['force_update'] != true || releaseTag.isEmpty) return;
+
+      final uri = Uri.parse(
+        'https://api.github.com/repos/fr3onsham94-code/klencod-flutter-ShamFlix/releases/tags/${Uri.encodeComponent(releaseTag)}',
+      );
+      final client = HttpClient();
+      Map<String, dynamic> release;
+      try {
+        final request = await client.getUrl(uri);
+        request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+        request.headers.set('X-GitHub-Api-Version', '2022-11-28');
+        request.headers.set(HttpHeaders.userAgentHeader, 'ShamFlix-Android-App');
+        final response = await request.close();
+        if (response.statusCode != 200) return;
+        release = Map<String, dynamic>.from(
+          jsonDecode(await response.transform(utf8.decoder).join()) as Map,
+        );
+      } finally {
+        client.close(force: true);
+      }
+      final assets = (release['assets'] as List? ?? [])
+          .whereType<Map>()
+          .map((asset) => Map<String, dynamic>.from(asset))
+          .toList();
+      final apk = assets.firstWhere(
+        (asset) => (asset['name']?.toString().toLowerCase() ?? '').endsWith('.apk'),
+        orElse: () => <String, dynamic>{},
+      );
+      final apkUrl = apk['browser_download_url']?.toString() ?? '';
+      if (apkUrl.isEmpty) return;
+
+      final normalizedTag = releaseTag.startsWith('v')
+          ? releaseTag.substring(1)
+          : releaseTag;
+      final parts = normalizedTag.split('+');
+      final latestVersion = parts.first;
+      final latestBuild = parts.length > 1 ? int.tryParse(parts.last) ?? 0 : 0;
+      final packageInfo = await PackageInfo.fromPlatform();
+      final currentBuild = int.tryParse(packageInfo.buildNumber) ?? 0;
+      if (latestBuild <= currentBuild ||
+          _compareVersions(packageInfo.version, latestVersion) > 0 ||
+          !mounted) return;
+
+      var install = false;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            backgroundColor: panel,
+            title: Text('تحديث إجباري متوفر', style: TextStyle(color: gold)),
+            content: Text(
+              'لازم تحدّث ShamFlix للمتابعة. الإصدار الجديد: $latestVersion',
+              style: TextStyle(color: homeText),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () {
+                  install = true;
+                  Navigator.pop(dialogContext);
+                },
+                child: const Text('تنزيل وتثبيت التحديث'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (install) await _downloadMandatoryUpdate(apkUrl);
+    } catch (e) {
+      if (mounted) {
+        messengerKey.currentState?.showSnackBar(
+          SnackBar(content: Text('تعذر التحقق من التحديث الإجباري: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _downloadMandatoryUpdate(String apkUrl) async {
+    HttpClient? client;
+    try {
+      final uri = Uri.tryParse(apkUrl);
+      if (uri == null || uri.scheme != 'https') {
+        throw Exception('رابط ملف التحديث غير صالح');
+      }
+      client = HttpClient();
+      final request = await client.getUrl(uri);
+      final response = await request.close();
+      if (response.statusCode != 200) {
+        throw Exception('فشل تنزيل التحديث (${response.statusCode})');
+      }
+      final directory = await getTemporaryDirectory();
+      final file = File('${directory.path}/shamflix-update.apk');
+      if (await file.exists()) await file.delete();
+      await response.pipe(file.openWrite());
+      final header = await file.openRead(0, 2).fold<List<int>>(
+        <int>[],
+        (all, chunk) => all..addAll(chunk),
+      );
+      if (await file.length() < 1024 || header.length < 2 ||
+          header[0] != 0x50 || header[1] != 0x4B) {
+        await file.delete();
+        throw Exception('الملف الذي تم تنزيله ليس APK صالحاً');
+      }
+      await OpenFilex.open(
+        file.path,
+        type: 'application/vnd.android.package-archive',
+      );
+    } catch (e) {
+      if (mounted) messengerKey.currentState?.showSnackBar(
+        SnackBar(content: Text('تعذر تنزيل التحديث الإجباري: $e')),
+      );
+    } finally {
+      client?.close(force: true);
+    }
   }
 
   // جلب إعداد الشارة من Supabase
