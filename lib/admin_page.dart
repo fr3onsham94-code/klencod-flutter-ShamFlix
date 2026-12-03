@@ -110,6 +110,12 @@ class _AdminPageState extends State<AdminPage> {
   int moviesGridColumns = 5;
   int seriesGridColumns = 5;
   int channelsGridColumns = 5;
+  double moviesTitleFontSize = 12;
+  double seriesTitleFontSize = 12;
+  double channelsTitleFontSize = 11;
+  bool moviesTitleFontSaving = false;
+  bool seriesTitleFontSaving = false;
+  bool channelsTitleFontSaving = false;
   bool catalogGridColumnsLoading = true;
   bool moviesGridColumnsSaving = false;
   bool seriesGridColumnsSaving = false;
@@ -437,12 +443,23 @@ class _AdminPageState extends State<AdminPage> {
             'series_grid_columns',
             'channels_grid_columns',
             'catalog_grid_columns',
+            'movies_title_font_size',
+            'series_title_font_size',
+            'channels_title_font_size',
           ]);
       final values = <String, int>{};
+      final fontValues = <String, double>{};
       for (final row in rows) {
         final key = row['setting_key']?.toString() ?? '';
-        final value = int.tryParse(row['setting_value']?.toString() ?? '');
-        if (value != null) values[key] = value.clamp(2, 6).toInt();
+        final raw = row['setting_value']?.toString() ?? '';
+        final value = int.tryParse(raw);
+        if (value != null && key.endsWith('_grid_columns')) {
+          values[key] = value.clamp(2, 6).toInt();
+        }
+        final font = double.tryParse(raw);
+        if (font != null && key.endsWith('_title_font_size')) {
+          fontValues[key] = font.clamp(9, 18).toDouble();
+        }
       }
       if (mounted) {
         setState(() {
@@ -450,6 +467,9 @@ class _AdminPageState extends State<AdminPage> {
           moviesGridColumns = values['movies_grid_columns'] ?? legacy;
           seriesGridColumns = values['series_grid_columns'] ?? legacy;
           channelsGridColumns = values['channels_grid_columns'] ?? legacy;
+          moviesTitleFontSize = fontValues['movies_title_font_size'] ?? 12;
+          seriesTitleFontSize = fontValues['series_title_font_size'] ?? 12;
+          channelsTitleFontSize = fontValues['channels_title_font_size'] ?? 11;
         });
       }
     } catch (e) {
@@ -521,6 +541,123 @@ class _AdminPageState extends State<AdminPage> {
     } finally {
       setSaving(false);
     }
+  }
+
+  Future<void> saveCatalogTitleFontSize(String section, double value) async {
+    if (!AuthService.isLoggedIn || !AuthService.isAdmin) {
+      showMessage('ليس لديك صلاحية تعديل هذا الإعداد', isError: true);
+      return;
+    }
+    final settingKey = section == 'movies'
+        ? 'movies_title_font_size'
+        : section == 'series'
+            ? 'series_title_font_size'
+            : 'channels_title_font_size';
+    void setSaving(bool saving) {
+      if (!mounted) return;
+      setState(() {
+        if (section == 'movies') {
+          moviesTitleFontSaving = saving;
+        } else if (section == 'series') {
+          seriesTitleFontSaving = saving;
+        } else {
+          channelsTitleFontSaving = saving;
+        }
+      });
+    }
+    setSaving(true);
+    try {
+      await AuthService.client.from('app_settings').upsert({
+        'setting_key': settingKey,
+        'setting_value': value,
+      }, onConflict: 'setting_key');
+      if (!mounted) return;
+      setState(() {
+        if (section == 'movies') {
+          moviesTitleFontSize = value;
+        } else if (section == 'series') {
+          seriesTitleFontSize = value;
+        } else {
+          channelsTitleFontSize = value;
+        }
+      });
+      appSettingsRefreshNotifier.value++;
+      final label = section == 'movies'
+          ? 'الأفلام'
+          : section == 'series'
+              ? 'المسلسلات'
+              : 'القنوات';
+      showMessage('تم حفظ حجم خط عناوين $label');
+    } catch (e) {
+      showMessage('تعذر حفظ حجم الخط: $e', isError: true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  Widget _titleFontSizeControl({
+    required String section,
+    required String title,
+    required double value,
+    required int columns,
+    required bool saving,
+  }) {
+    return StatefulBuilder(
+      builder: (context, setPreviewState) {
+        double previewValue = value;
+        return StatefulBuilder(
+          builder: (context, setLocalState) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(title, style: TextStyle(color: adminText, fontWeight: FontWeight.bold))),
+                    Text('${previewValue.toStringAsFixed(1)} px', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                Slider(
+                  value: previewValue.clamp(9, 18).toDouble(),
+                  min: 9,
+                  max: 18,
+                  divisions: 18,
+                  activeColor: adminGold,
+                  onChanged: saving ? null : (next) => setLocalState(() => previewValue = next),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: adminPanel,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: adminGold.withOpacity(0.35)),
+                  ),
+                  child: Column(
+                    children: [
+                      Text('اسم تجريبي: مسلسل رحلة عبر الزمن', maxLines: 2, textAlign: TextAlign.center,
+                        style: TextStyle(color: adminText, fontWeight: FontWeight.bold,
+                          fontSize: (previewValue * (5 / columns).clamp(0.78, 1.22).toDouble()).clamp(9, 18).toDouble())),
+                      Text('معاينة • $columns بوسترات في الصف', style: TextStyle(color: adminSecondaryText, fontSize: 10)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.icon(
+                    onPressed: saving ? null : () => saveCatalogTitleFontSize(section, previewValue),
+                    style: FilledButton.styleFrom(backgroundColor: adminGold, foregroundColor: adminText),
+                    icon: saving
+                        ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                        : const Icon(Icons.save, size: 18),
+                    label: const Text('حفظ حجم الخط'),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> loadAppLinksAndUpdateSettings() async {
@@ -1211,6 +1348,16 @@ class _AdminPageState extends State<AdminPage> {
                     saving: channelsGridColumnsSaving,
                     onChanged: (value) => saveCatalogGridColumnsSetting('channels', value),
                   ),
+                  const Divider(height: 28),
+                  Text('حجم خط أسماء البطاقات', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 6),
+                  Text('حرّك المؤشر للمعاينة، ثم اضغط حفظ. يتكيّف الحجم تلقائياً مع عدد البوسترات في الصف.', style: TextStyle(color: adminSecondaryText, fontSize: 12, height: 1.4)),
+                  const SizedBox(height: 12),
+                  _titleFontSizeControl(section: 'movies', title: 'الأفلام', value: moviesTitleFontSize, columns: moviesGridColumns, saving: moviesTitleFontSaving),
+                  const SizedBox(height: 18),
+                  _titleFontSizeControl(section: 'series', title: 'المسلسلات', value: seriesTitleFontSize, columns: seriesGridColumns, saving: seriesTitleFontSaving),
+                  const SizedBox(height: 18),
+                  _titleFontSizeControl(section: 'channels', title: 'القنوات', value: channelsTitleFontSize, columns: channelsGridColumns, saving: channelsTitleFontSaving),
                 ],
               ],
             ),
