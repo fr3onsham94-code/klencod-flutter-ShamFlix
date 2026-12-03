@@ -436,6 +436,7 @@ class _AdminPageState extends State<AdminPage> {
             'movies_grid_columns',
             'series_grid_columns',
             'channels_grid_columns',
+            'catalog_grid_columns',
           ]);
       final values = <String, int>{};
       for (final row in rows) {
@@ -445,9 +446,10 @@ class _AdminPageState extends State<AdminPage> {
       }
       if (mounted) {
         setState(() {
-          moviesGridColumns = values['movies_grid_columns'] ?? 5;
-          seriesGridColumns = values['series_grid_columns'] ?? 5;
-          channelsGridColumns = values['channels_grid_columns'] ?? 5;
+          final legacy = values['catalog_grid_columns'] ?? 5;
+          moviesGridColumns = values['movies_grid_columns'] ?? legacy;
+          seriesGridColumns = values['series_grid_columns'] ?? legacy;
+          channelsGridColumns = values['channels_grid_columns'] ?? legacy;
         });
       }
     } catch (e) {
