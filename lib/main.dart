@@ -636,6 +636,9 @@ class _HomePageState extends State<HomePage> {
     loadData();
     recentHistory = ShamFlixLocalStore.getHistory();
     loadCategoryBadgeSetting();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_checkForUpdate(silent: true));
+    });
     authRefreshNotifier.addListener(onAuthChanged);
     localProfileRefreshNotifier.addListener(onProfileChanged);
     channelRefreshNotifier.addListener(onChannelsChanged);
@@ -2837,14 +2840,21 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     }
   }
 
-  Future<void> _checkForUpdate() async {
+  Future<void> _checkForUpdate({bool silent = false}) async {
+    if (busy || !AuthService.isInitialized) return;
+    final updatePrefs = await SharedPreferences.getInstance();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lastCheck = updatePrefs.getInt('shamflix_last_auto_update_check') ?? 0;
+    if (silent && now - lastCheck < const Duration(hours: 24).inMilliseconds) return;
+    if (silent) await updatePrefs.setInt('shamflix_last_auto_update_check', now);
+    if (!mounted) return;
     setState(() => busy = true);
     try {
       final row = await AuthService.client.from('app_settings')
           .select('setting_value').eq('setting_key', 'app_update').maybeSingle();
       final value = row?['setting_value'];
       if (value is! Map || value['version'] == null || value['apk_url'] == null) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        if (!silent && mounted) ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('لا يوجد تحديث منشور حالياً.')),
         );
         return;
@@ -2854,13 +2864,15 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
       final latestBuild = int.tryParse(value['build_number']?.toString() ?? '') ?? 0;
       final packageInfo = await PackageInfo.fromPlatform();
       final currentBuild = int.tryParse(packageInfo.buildNumber) ?? 0;
-      if (latestBuild <= currentBuild || _compareVersions(packageInfo.version, latest) > 0) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      final isNewer = latestBuild > currentBuild && _compareVersions(packageInfo.version, latest) <= 0;
+      if (!isNewer) {
+        if (!silent && mounted) ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('أنت تستخدم أحدث إصدار (${packageInfo.version} / ${packageInfo.buildNumber}).')),
         );
         return;
       }
       if (!mounted) return;
+      final forceUpdate = value['force_update'] == true;
       var installAfterDialog = false;
       await showDialog<void>(
         context: context,
@@ -2882,14 +2894,14 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
             ],
           )),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('لاحقاً')),
+            if (!forceUpdate) TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('لاحقاً')),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: settingsButton, foregroundColor: settingsText),
               onPressed: () {
                 installAfterDialog = true;
                 Navigator.pop(dialogContext);
               },
-              child: const Text('تنزيل وتثبيت'),
+              child: Text(forceUpdate ? 'تحديث إلزامي - تنزيل وتثبيت' : 'تنزيل وتثبيت'),
             ),
           ],
         ),
