@@ -245,7 +245,7 @@ class ContentCategoryImportService {
           (!pathLooksLikeContent && poster.isEmpty && !hasDescriptiveSlug)) continue;
 
       final url = resolved.replace(fragment: '').toString();
-      final category = _extractAkwamCategories(html, match.end);
+      final category = _extractAkwamCategories(html, match.start, match.end);
       found[url] = {
         'page_url': url,
         'title': title,
@@ -257,25 +257,25 @@ class ContentCategoryImportService {
     return found.values.toList();
   }
 
-  static String _extractAkwamCategories(String html, int anchorEnd) {
-    // Akwam renders genre labels as visible text alongside each movie card,
-    // outside the poster/title anchor. Read only the text until the next card
-    // link to avoid borrowing genres from the following item.
-    final nextAnchor = RegExp(r'<a\\b', caseSensitive: false)
+  static String _extractAkwamCategories(String html, int anchorStart, int anchorEnd) {
+    // Akwam places genre labels in the visible metadata of each movie card.
+    // Include the poster/title anchor and its trailing metadata, stopping at
+    // the next link so labels from the following card are not mixed in.
+    final nextAnchor = RegExp(r'<a\b', caseSensitive: false)
         .firstMatch(html.substring(anchorEnd));
     final end = nextAnchor == null
-        ? (anchorEnd + 1200).clamp(0, html.length)
-        : (anchorEnd + nextAnchor.start).clamp(0, html.length);
-    final snippet = html.substring(anchorEnd, end);
+        ? (anchorEnd + 1200).clamp(0, html.length).toInt()
+        : (anchorEnd + nextAnchor.start).clamp(0, html.length).toInt();
+    final snippet = html.substring(anchorStart, end);
     final visible = _clean(snippet)
-        .replaceAll(RegExp(r'\\b(?:WEB-DL|BluRay|HDRip|HDTV|NETFLIX|CAM)\\b', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'\b(?:WEB-DL|BluRay|HDRip|HDTV|NETFLIX|CAM)\b', caseSensitive: false), ' ')
         .toLowerCase();
     const genres = [
-      'أكشن', 'اكشن', 'مغامرة', 'رسوم متحركة', 'كوميدي', 'كوميديا',
-      'جريمة', 'وثائقي', 'دراما', 'عائلي', 'فانتازيا', 'تاريخي',
-      'رعب', 'موسيقي', 'موسيقى', 'غموض', 'رومانسي', 'رومانسية',
-      'خيال علمي', 'إثارة', 'اثارة', 'حربي', 'غربي', 'رياضي',
-      'سيرة ذاتية', 'أنمي', 'انمي', 'مدبلج', 'أطفال', 'اطفال',
+      'رسوم متحركة', 'خيال علمي', 'سيرة ذاتية', 'أكشن', 'اكشن',
+      'مغامرة', 'كوميديا', 'كوميدي', 'جريمة', 'وثائقي', 'دراما',
+      'عائلي', 'فانتازيا', 'تاريخي', 'رعب', 'موسيقي', 'موسيقى',
+      'غموض', 'رومانسي', 'رومانسية', 'إثارة', 'اثارة', 'حربي',
+      'غربي', 'رياضي', 'أنمي', 'انمي', 'مدبلج', 'أطفال', 'اطفال',
     ];
     final found = <String>[];
     for (final genre in genres) {
