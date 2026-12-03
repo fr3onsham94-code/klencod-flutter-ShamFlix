@@ -69,6 +69,44 @@ class ShamFlixBackgroundImportService {
     return result;
   }
 
+  /// Removes only terminal job-history records. Active and queued jobs are
+  /// deliberately preserved, and imported media/package records are untouched.
+  static Future<int> clearFinishedJobs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    const finishedStatuses = {'completed', 'failed', 'cancelled'};
+    final keys = prefs.getKeys()
+        .where((key) => key.startsWith('${_jobKey}_'))
+        .toList();
+    var removed = 0;
+    for (final key in keys) {
+      final raw = prefs.getString(key);
+      if (raw == null) continue;
+      try {
+        final job = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        final status = job['status']?.toString();
+        if (finishedStatuses.contains(status)) {
+          await prefs.remove(key);
+          removed++;
+        }
+      } catch (_) {
+        // Leave unreadable records untouched rather than risk deleting data.
+      }
+    }
+    // Also clean up the legacy single-job key only when it is terminal.
+    final legacy = prefs.getString(_jobKey);
+    if (legacy != null) {
+      try {
+        final job = Map<String, dynamic>.from(jsonDecode(legacy) as Map);
+        if (finishedStatuses.contains(job['status']?.toString())) {
+          await prefs.remove(_jobKey);
+          removed++;
+        }
+      } catch (_) {}
+    }
+    return removed;
+  }
+
   static Future<Map<String, dynamic>?> currentJob() async {
     final all = await jobs();
     // Show the actively running job before newer jobs waiting in the queue.
