@@ -4755,6 +4755,8 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
             title: valueOf(channel['name'], appText('قناة', 'Channel', 'Kanal')),
             servers: servers,
             progressKey: 'channel-$id',
+            contentType: 'channel',
+            contentId: id,
             channelQueue: List<Map<String, dynamic>>.from(channels),
             channelIndex: channels.indexWhere(
               (item) => valueOf(item['id']) == id,
