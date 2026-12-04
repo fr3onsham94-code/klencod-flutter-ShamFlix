@@ -6766,9 +6766,21 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       return;
     }
     if (!StreamSourceDetector.isDirectMediaUrl(url)) {
+      // هذا السيرفر يفتح صفحة ويب فوق المشغل؛ لا تسمح لصفحة الويب
+      // بإعادة سياسة اتجاه التطبيق عند الرجوع إلى مشغل القناة.
+      await _setLandscape(true);
       await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => ShamFlixWebPage(url: url, title: widget.title, playerOnly: true),
+        builder: (_) => ShamFlixWebPage(
+          url: url,
+          title: widget.title,
+          playerOnly: true,
+          returnToPlayer: true,
+        ),
       ));
+      if (mounted && !widget.embedded) {
+        await _setLandscape(true);
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      }
       return;
     }
     controlsTimer?.cancel();
