@@ -1610,7 +1610,7 @@ async function probeStreamUrl(rawUrl: string, headers: Record<string,string>) {
       for (let hop = 0; hop <= 3; hop++) {
         await validatePublicPlaylistUrl(current);
         response = await fetch(current.toString(), {
-          method: "GET", redirect: "manual", signal: AbortSignal.timeout(6500),
+          method: "GET", redirect: "manual", signal: AbortSignal.timeout(2500),
           headers: { "User-Agent":"ShamFlix-HealthCheck/1.0", "Range":"bytes=0-4095",
             "Accept":"application/vnd.apple.mpegurl,application/dash+xml,video/*,*/*", ...headers },
         });
@@ -1643,7 +1643,7 @@ async function probeStreamUrl(rawUrl: string, headers: Record<string,string>) {
   return { state:"unknown", reason:"تعذر تحديد الحالة" };
 }
 
-async function scanSourceHealth(db: any, sourceId: string) {
+async function scanSourceHealth(db: any, sourceId: string, offset = 0) {
   if (!/^[0-9a-f-]{36}$/i.test(sourceId)) throw new Error("Invalid source id");
   const { data: source, error: sourceError } = await db.from("tv_channel_sources")
     .select("id,name,is_active").eq("id",sourceId).maybeSingle();
@@ -1654,10 +1654,10 @@ async function scanSourceHealth(db: any, sourceId: string) {
     const { data, error } = await db.from("playback_servers")
       .select("id,channel_id,server_name,stream_url,user_agent,referer,origin")
       .eq("source_id",sourceId).eq("is_active",true)
-      .order("id").range(offset,offset+499);
+      .order("id").range(offset,offset+99);
     if (error) throw error;
     rows.push(...(data || []));
-    if (!data || data.length < 500) break;
+    break;
   }
   const channelIds = [...new Set(rows.map(row=>String(row.channel_id)).filter(Boolean))];
   const names = new Map<string,string>();
@@ -1683,10 +1683,25 @@ async function scanSourceHealth(db: any, sourceId: string) {
     }
   };
   await Promise.all(Array.from({length:Math.min(8,rows.length)},()=>worker()));
-  const failed=results.filter(row=>row.state==="failed");
-  return {source_id:sourceId,source_name:source.name,checked:results.length,
-    working:results.filter(row=>row.state==="working").length,failed:failed.length,
-    unknown:results.filter(row=>row.state==="unknown").length,failed_channels:failed};
+  const {count,error:countError}=await db.from("playback_servers")
+    .select("id",{count:"exact",head:true}).eq("source_id",sourceId).eq("is_active",true);
+  if(countError) throw countError;
+  const allFailedIds=new Set<string>();
+  const byChannel=new Map<string,any[]>();
+  for(const row of results){const key=String(row.channel_id||"");const group=byChannel.get(key)||[];group.push(row);byChannel.set(key,group);}
+  const failedChannels:any[]=[];
+  for(const group of byChannel.values()){
+    if(group.length && group.every(row=>row.state==="failed")){
+      failedChannels.push(...group);
+      for(const row of group) allFailedIds.add(String(row.server_id));
+    }
+  }
+  const nextOffset=offset+rows.length;
+  return {source_id:sourceId,source_name:source.name,checked:results.length,total:count||0,offset,next_offset:nextOffset<(count||0)?nextOffset:null,
+    working:results.filter(row=>row.state==="working").length,
+    failed_links:results.filter(row=>row.state==="failed").length,
+    failed:failedChannels.length,unknown:results.filter(row=>row.state==="unknown").length,
+    failed_channels:failedChannels};
 }
 
 Deno.serve(async (req: Request) => {
@@ -1708,7 +1723,7 @@ Deno.serve(async (req: Request) => {
   try {
     if (body.mode === "scan-source-health") {
       if (!adminAuthorized || typeof body.source_id !== "string") return json({error:"Admin authorization and source_id are required"},403);
-      return json({ok:true,mode:"scan-source-health",result:await scanSourceHealth(db,body.source_id)});
+      return json({ok:true,mode:"scan-source-health",result:await scanSourceHealth(db,body.source_id,Number.isInteger(body.offset)&&Number(body.offset)>=0?Number(body.offset):0)});
     }
     if (body.mode === "disable-failed-links") {
       if (!adminAuthorized || typeof body.source_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.source_id) || !Array.isArray(body.server_ids) || body.server_ids.length>500) return json({error:"Admin authorization, source_id and up to 500 server_ids are required"},403);
