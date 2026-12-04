@@ -5923,6 +5923,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         );
         if (currentServerIndex < 0) currentServerIndex = 0;
         _currentChannelIndex = nextIndex;
+        _currentChannelId = id;
+        _channelOverlayItems = [];
         _currentChannelTitle = valueOf(
           channel['name'],
           appText('قناة', 'Channel', 'Kanal'),
@@ -5946,6 +5948,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         ).timeout(const Duration(seconds: 20));
         if (!mounted) return false;
         await _savePreferredServer();
+        unawaited(_loadCurrentChannelOverlay());
         setState(() {
           opening = false;
           error = null;
