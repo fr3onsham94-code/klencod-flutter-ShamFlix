@@ -22,13 +22,33 @@ class TvChannelOverlayService {
     } catch (_) { return []; }
   }
 
-  static Future<void> save(String channelId, List<Map<String, dynamic>> items) async {
-    await _client.from('tv_channel_overlays').upsert({
+  static Future<List<Map<String, dynamic>>> loadForEditor(String channelId) async {
+    if (channelId.trim().isEmpty) return [];
+    try {
+      final draft = await _client.from('tv_channel_overlay_drafts')
+          .select('config').eq('channel_id', channelId).maybeSingle()
+          .timeout(const Duration(seconds: 5));
+      final draftConfig = draft?['config'];
+      if (draftConfig is Map && draftConfig['items'] is List) {
+        return (draftConfig['items'] as List).whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item)).toList();
+      }
+      return load(channelId);
+    } catch (_) { return load(channelId); }
+  }
+
+  static Future<void> saveDraft(String channelId, List<Map<String, dynamic>> items) async {
+    await _client.from('tv_channel_overlay_drafts').upsert({
       'channel_id': channelId,
       'config': {'version': 1, 'items': items},
       'updated_by': _client.auth.currentUser?.id,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     }, onConflict: 'channel_id');
+  }
+
+  static Future<void> publish(String channelId, List<Map<String, dynamic>> items) async {
+    await saveDraft(channelId, items);
+    await _client.rpc('publish_tv_channel_overlay', params: {'p_channel_id': channelId});
   }
 
   static Future<String> uploadImage(String channelId) async {
@@ -120,7 +140,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
   void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
-    final items = await TvChannelOverlayService.load(widget.channelId);
+    final items = await TvChannelOverlayService.loadForEditor(widget.channelId);
     if (!mounted) return;
     setState(() { _items..clear()..addAll(items); _selected = _items.isEmpty ? -1 : 0; _loading = false; });
   }
@@ -169,13 +189,26 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _saveDraft() async {
     setState(() => _saving = true);
     try {
-      await TvChannelOverlayService.save(widget.channelId, _items);
-      if (mounted) Navigator.pop(context, true);
+      await TvChannelOverlayService.saveDraft(widget.channelId, _items);
+      if (mounted) _message('تم حفظ المسودة، ولم تظهر للمشاهدين');
     } catch (error) {
-      if (mounted) _message('تعذر حفظ الطبقات: $error', error: true);
+      if (mounted) _message('تعذر حفظ المسودة: $error', error: true);
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+
+  Future<void> _publish() async {
+    setState(() => _saving = true);
+    try {
+      await TvChannelOverlayService.publish(widget.channelId, _items);
+      if (mounted) {
+        _message('تم نشر الطبقات على القناة');
+        Navigator.pop(context, true);
+      }
+    } catch (error) {
+      if (mounted) _message('تعذر نشر التعديلات: $error', error: true);
     } finally { if (mounted) setState(() => _saving = false); }
   }
 
@@ -199,8 +232,11 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
           IconButton(tooltip: _preview ? 'العودة للتحرير' : 'معاينة',
             onPressed: () => setState(() => _preview = !_preview),
             icon: Icon(_preview ? Icons.edit : Icons.visibility)),
-          TextButton(onPressed: _saving || _loading ? null : _save,
-            child: _saving ? const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)) : const Text('حفظ')),
+          TextButton(onPressed: _saving || _loading ? null : _saveDraft,
+            child: const Text('حفظ كمسودة')),
+          Padding(padding: const EdgeInsetsDirectional.only(end: 8),
+            child: ElevatedButton(onPressed: _saving || _loading ? null : _publish,
+              child: const Text('نشر التعديلات'))),
         ],
       ),
       body: _loading ? const Center(child:CircularProgressIndicator()) : Column(children: [
@@ -246,7 +282,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
             ],
           )),
           if (_selected>=0 && _selected<_items.length) _settingsPanel(_items[_selected]),
-        ] else const Padding(padding:EdgeInsets.all(12),child:Text('معاينة الطبقات قبل الحفظ',style:TextStyle(color:Colors.white70))),
+        ] else const Padding(padding:EdgeInsets.all(12),child:Text('معاينة الطبقات قبل النشر',style:TextStyle(color:Colors.white70))),
       ]),
     );
   }
