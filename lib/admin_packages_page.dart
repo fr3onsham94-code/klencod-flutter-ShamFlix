@@ -209,7 +209,7 @@ class _AdminPackagesPageState extends State<AdminPackagesPage> {
                     style: TextStyle(color: packageGold)),
                 content: SizedBox(
                   width: double.maxFinite,
-                  height: (MediaQuery.of(context).size.height * 0.65).clamp(280.0, 520.0),
+                  height: (MediaQuery.of(context).size.height * 0.65).clamp(280.0, 520.0).toDouble(),
                   child: ReorderableListView.builder(
                     itemCount: items.length,
                     onReorder: (oldIndex, newIndex) {
