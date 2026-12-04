@@ -4669,9 +4669,38 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                         title: Text(valueOf(channel['name'], appText('قناة', 'Channel', 'Kanal')),
                             maxLines: 1, overflow: TextOverflow.ellipsis,
                             style: TextStyle(color: liveText, fontSize: 13)),
-                        trailing: ReorderableDragStartListener(
-                          index: index,
-                          child: Icon(Icons.drag_handle, color: liveSecondaryText),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: appText('إنزال القناة', 'Move channel down', 'Kanalı aşağı taşı'),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: saving || index >= ordered.length - 1 ? null : () {
+                                setDialogState(() {
+                                  final moved = ordered.removeAt(index);
+                                  ordered.insert(index + 1, moved);
+                                });
+                              },
+                              icon: const Icon(Icons.keyboard_arrow_down),
+                              color: livePrimary,
+                            ),
+                            IconButton(
+                              tooltip: appText('رفع القناة', 'Move channel up', 'Kanalı yukarı taşı'),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: saving || index <= 0 ? null : () {
+                                setDialogState(() {
+                                  final moved = ordered.removeAt(index);
+                                  ordered.insert(index - 1, moved);
+                                });
+                              },
+                              icon: const Icon(Icons.keyboard_arrow_up),
+                              color: livePrimary,
+                            ),
+                            ReorderableDragStartListener(
+                              index: index,
+                              child: Icon(Icons.drag_handle, color: liveSecondaryText),
+                            ),
+                          ],
                         ),
                       );
                     },
