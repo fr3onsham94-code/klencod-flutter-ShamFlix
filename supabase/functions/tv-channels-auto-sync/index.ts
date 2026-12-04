@@ -88,7 +88,7 @@ function canonicalChannelName(name: string): string {
     "BH","OM","JO","LB","SY","IQ","MA","DZ","TN","LY","SD","YE","PS"
   ]);
   for (let i = 0; i < 3; i++) {
-    const suffix = value.match(/(?:^|[\s|_./-])([A-Z]{2})[)\\]]?$/i);
+    const suffix = value.match(/(?:\s+|[([\]])([A-Z]{2})[)\]]?\s*$/i);
     if (suffix && regionCodes.has(suffix[1].toUpperCase())) {
       value = value.slice(0, suffix.index).trim().replace(/[([\s|_./-]+$/, "");
       continue;
@@ -955,6 +955,13 @@ async function mergeDuplicateImportedChannels(db: any, rows: any[]) {
       String(a.id).localeCompare(String(b.id))
     );
     const survivor = group[0];
+    const canonicalExternalKey = canonicalKey("", String(survivor.name_en || survivor.name || ""), "");
+    if (survivor.external_source_key !== canonicalExternalKey) {
+      const { error: survivorKeyError } = await db.from("channels")
+        .update({ external_source_key: canonicalExternalKey }).eq("id", survivor.id);
+      if (survivorKeyError) throw new Error("duplicate channel canonical key update: " + JSON.stringify(survivorKeyError));
+      survivor.external_source_key = canonicalExternalKey;
+    }
     const aliases = new Set<string>(Array.isArray(survivor.aliases) ? survivor.aliases.map(String) : []);
     for (const duplicate of group.slice(1)) {
       if (String(duplicate.id) === String(survivor.id)) continue;
@@ -993,8 +1000,10 @@ async function mergeDuplicateImportedChannels(db: any, rows: any[]) {
         if (deleteMembershipError) throw new Error("duplicate channel old package cleanup: " + JSON.stringify(deleteMembershipError));
       }
 
+      // Release the old non-canonical unique key so the next sync can upsert
+      // the canonical channel key without colliding with the hidden duplicate.
       const { error: hideError } = await db.from("channels")
-        .update({ is_published: false }).eq("id", duplicate.id);
+        .update({ is_published: false, external_source_key: null }).eq("id", duplicate.id);
       if (hideError) throw new Error("duplicate channel hide: " + JSON.stringify(hideError));
       mergedIds.add(String(duplicate.id));
       mergedChannels++;
