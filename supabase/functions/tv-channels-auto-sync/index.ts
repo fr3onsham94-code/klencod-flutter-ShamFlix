@@ -125,7 +125,7 @@ function canonicalKey(_tvgId: string, name: string, _sourceId: string): string {
 function websiteSourceConfig(sourceKey: string): { adapter: string; targetPackageId?: string } | null {
   const parts = sourceKey.split(":");
   if (parts.length !== 4 || parts[0] !== "website") return null;
-  const adapter = parts[1] === "aloula" ? "aloula" : parts[1] === "gist" ? "gist" : "auto";
+  const adapter = ["aloula", "gist", "rimu", "teleonline"].includes(parts[1]) ? parts[1] : "auto";
   const targetPackageId = parts[2] && parts[2] !== "auto" ? parts[2] : undefined;
   return { adapter, targetPackageId };
 }
@@ -455,12 +455,115 @@ async function fetchGistJson(source: PlaylistSource): Promise<ReturnType<typeof 
   return entries;
 }
 
+
+async function fetchJsonDocument(url: string, sourceId: string): Promise<any> {
+  let current = new URL(url);
+  let response: Response | null = null;
+  for (let hop = 0; hop <= 3; hop++) {
+    await validatePublicPlaylistUrl(current);
+    response = await fetch(current.toString(), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(45000),
+      headers: { "User-Agent": "ShamFlix-TV-Aggregator/1.0", "Accept": "application/json,*/*" },
+    });
+    if (response.status < 300 || response.status >= 400) break;
+    const location = response.headers.get("location");
+    if (!location || hop === 3) throw new Error(sourceId + " returned an invalid or excessive JSON redirect");
+    current = new URL(location, current);
+  }
+  if (!response) throw new Error(sourceId + " did not return a response");
+  if (!response.ok) throw new Error(sourceId + " returned HTTP " + response.status);
+  const body = await response.text();
+  if (new TextEncoder().encode(body).length > MAX_PLAYLIST_BYTES) {
+    throw new Error(sourceId + " JSON exceeds size limit");
+  }
+  try { return JSON.parse(body); }
+  catch { throw new Error(sourceId + " did not return valid JSON"); }
+}
+
+function makeJsonEntry(source: PlaylistSource, item: any, position: number, country = "", group = "") {
+  const name = clean(item?.name || item?.title || item?.["tvg-name"] || item?.channel_name);
+  const rawUrl = clean(item?.url || item?.stream_url || item?.streamUrl || item?.link);
+  const url = safeStreamUrl(rawUrl, true);
+  if (!name || !url) return null;
+  const logo = clean(item?.logo || item?.logo_url || item?.thumbnail || item?.image || item?.icon);
+  const tvgId = clean(item?.id || item?.epg_id || item?.tvg_id || item?.tvgId);
+  const tvgCountry = clean(item?.country || item?.tvg_country || country);
+  const groupTitle = clean(item?.group || item?.category || item?.group_title || item?.groupTitle || group);
+  const language = clean(item?.language || item?.tvg_language || "");
+  return {
+    sourceId: source.id, sourceName: source.name,
+    key: canonicalKey(tvgId, name, source.id),
+    name, nameEn: name, tvgId, logo,
+    category: categoryOf(groupTitle, name), url, position,
+    tvgLanguage: language, tvgCountry, groupTitle,
+  };
+}
+
+async function fetchRimuJson(source: PlaylistSource) {
+  const parsed = await fetchJsonDocument(source.url, source.id);
+  const channels = Array.isArray(parsed) ? parsed :
+    Array.isArray(parsed?.channels) ? parsed.channels :
+    Array.isArray(parsed?.data) ? parsed.data : [];
+  if (!channels.length) throw new Error(source.id + " JSON contains no channel entries");
+  const entries: ReturnType<typeof parseM3u> = [];
+  for (let i = 0; i < Math.min(channels.length, MAX_ENTRIES_PER_SOURCE); i++) {
+    const item = channels[i];
+    if (!item || typeof item !== "object") continue;
+    const entry = makeJsonEntry(source, {
+      ...item,
+      group: item.group || item.category || item.group_title,
+      url: item.url || item.stream_url || item.streamUrl || item.link,
+    }, i);
+    if (entry) entries.push(entry);
+  }
+  if (!entries.length) throw new Error(source.id + " contains no supported direct stream URLs");
+  return entries;
+}
+
+async function fetchTeleonlineJson(source: PlaylistSource) {
+  const parsed = await fetchJsonDocument(source.url, source.id);
+  if (!Array.isArray(parsed?.countries)) throw new Error(source.id + " JSON has no countries collection");
+  const entries: ReturnType<typeof parseM3u> = [];
+  let position = 0;
+  for (const country of parsed.countries) {
+    const countryName = clean(country?.name || "");
+    for (const ambit of Array.isArray(country?.ambits) ? country.ambits : []) {
+      const groupName = clean(ambit?.name || "");
+      for (const channel of Array.isArray(ambit?.channels) ? ambit.channels : []) {
+        const options = Array.isArray(channel?.options) ? channel.options : [];
+        for (const option of options) {
+          const format = clean(option?.format || "").toLowerCase();
+          if (format && !["hls", "dash", "m3u8", "mpd"].includes(format)) continue;
+          const entry = makeJsonEntry(source, {
+            name: channel?.name,
+            url: option?.url,
+            logo: channel?.logo,
+            id: channel?.epg_id,
+            country: countryName,
+            group: groupName,
+          }, position++, countryName, groupName);
+          if (entry) entries.push(entry);
+          if (entries.length >= MAX_ENTRIES_PER_SOURCE) break;
+        }
+        if (entries.length >= MAX_ENTRIES_PER_SOURCE) break;
+      }
+      if (entries.length >= MAX_ENTRIES_PER_SOURCE) break;
+    }
+    if (entries.length >= MAX_ENTRIES_PER_SOURCE) break;
+  }
+  if (!entries.length) throw new Error(source.id + " contains no supported HLS/DASH stream options");
+  return entries;
+}
+
 async function fetchPlaylist(source: PlaylistSource, db: any) {
   if (/\/UMStream\/\d+\/index\.m3u8?$/i.test(new URL(source.url).pathname)) {
     return await fetchNumberedHlsChannels(source);
   }
   if (source.sourceType === "website") {
     if (source.websiteAdapter === "gist") return await fetchGistJson(source);
+    if (source.websiteAdapter === "rimu") return await fetchRimuJson(source);
+    if (source.websiteAdapter === "teleonline") return await fetchTeleonlineJson(source);
     return source.websiteAdapter === "aloula"
       ? await fetchAloulaWebsite(source)
       : await fetchGenericWebsite(source);
