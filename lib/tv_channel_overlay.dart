@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -8,6 +9,11 @@ const String _overlayBucket = 'tv-channel-overlays';
 
 class TvChannelOverlayService {
   static SupabaseClient get _client => Supabase.instance.client;
+  static final ValueNotifier<Map<String, dynamic>?> editorPreview = ValueNotifier(null);
+
+  static Future<void> setChannelPublished(String channelId, bool published) async {
+    await _client.from('channels').update({'is_published': published}).eq('id', channelId);
+  }
 
   static Future<List<Map<String, dynamic>>> load(String channelId) async {
     if (channelId.trim().isEmpty) return [];
@@ -124,7 +130,8 @@ class TvChannelOverlayLayer extends StatelessWidget {
 class TvChannelOverlayEditorPage extends StatefulWidget {
   final String channelId;
   final String channelTitle;
-  const TvChannelOverlayEditorPage({super.key, required this.channelId, required this.channelTitle});
+  final bool channelIsPublished;
+  const TvChannelOverlayEditorPage({super.key, required this.channelId, required this.channelTitle, this.channelIsPublished = true});
   @override
   State<TvChannelOverlayEditorPage> createState() => _TvChannelOverlayEditorPageState();
 }
@@ -133,6 +140,8 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
   final List<Map<String, dynamic>> _items = [];
   int _selected = -1;
   bool _loading = true, _saving = false, _preview = false;
+  late bool _channelIsPublished = widget.channelIsPublished;
+  Timer? _draftSaveTimer;
 
   double _n(dynamic value, double fallback) => double.tryParse(value?.toString() ?? '') ?? fallback;
 
@@ -143,6 +152,28 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
     final items = await TvChannelOverlayService.loadForEditor(widget.channelId);
     if (!mounted) return;
     setState(() { _items..clear()..addAll(items); _selected = _items.isEmpty ? -1 : 0; _loading = false; });
+    _syncPreview(persist: false);
+  }
+
+  void _syncPreview({bool persist = true}) {
+    TvChannelOverlayService.editorPreview.value = {
+      'channel_id': widget.channelId,
+      'items': _items.map((item) => Map<String, dynamic>.from(item)).toList(),
+    };
+    if (!persist || _loading || _saving) return;
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(const Duration(milliseconds: 650), () async {
+      try { await TvChannelOverlayService.saveDraft(widget.channelId, _items); } catch (_) {}
+    });
+  }
+
+  @override
+  void dispose() {
+    _draftSaveTimer?.cancel();
+    if (TvChannelOverlayService.editorPreview.value?['channel_id'] == widget.channelId) {
+      TvChannelOverlayService.editorPreview.value = null;
+    }
+    super.dispose();
   }
 
   void _message(String value, {bool error = false}) {
@@ -172,6 +203,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
         'x':.68,'y':.08,'w':.25,'h':.12,'fontSize':26,'opacity':1.0,'visible':true,'color':'4294967295'});
       _selected = _items.length - 1;
     });
+    _syncPreview();
   }
 
   Future<void> _addImage() async {
@@ -184,12 +216,14 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
           'x':.72,'y':.05,'w':.18,'h':.18,'opacity':1.0,'visible':true});
         _selected = _items.length - 1;
       });
+      _syncPreview();
     } catch (error) {
       if (mounted) _message(error.toString().replaceFirst('Bad state: ', ''), error: true);
     }
   }
 
   Future<void> _saveDraft() async {
+    _draftSaveTimer?.cancel();
     setState(() => _saving = true);
     try {
       await TvChannelOverlayService.saveDraft(widget.channelId, _items);
@@ -199,12 +233,26 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
     } finally { if (mounted) setState(() => _saving = false); }
   }
 
+  Future<void> _toggleChannelPublication() async {
+    setState(() => _saving = true);
+    try {
+      await TvChannelOverlayService.setChannelPublished(widget.channelId, !_channelIsPublished);
+      if (!mounted) return;
+      setState(() => _channelIsPublished = !_channelIsPublished);
+      _message(_channelIsPublished ? 'تم نشر القناة للعامة' : 'أصبحت القناة متاحة للإدارة فقط');
+    } catch (error) {
+      if (mounted) _message('تعذر تغيير حالة نشر القناة: $error', error: true);
+    } finally { if (mounted) setState(() => _saving = false); }
+  }
+
   Future<void> _publish() async {
     setState(() => _saving = true);
     try {
+      _draftSaveTimer?.cancel();
       await TvChannelOverlayService.publish(widget.channelId, _items);
       if (mounted) {
         _message('تم نشر الطبقات على القناة');
+        TvChannelOverlayService.editorPreview.value = null;
         Navigator.pop(context, true);
       }
     } catch (error) {
@@ -219,19 +267,22 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
       item['x'] = (_n(item['x'], .5) + details.delta.dx / size.width).clamp(0.0, 1.0 - _n(item['w'], .18));
       item['y'] = (_n(item['y'], .1) + details.delta.dy / size.height).clamp(0.0, 1.0 - _n(item['h'], .12));
     });
+    _syncPreview();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF090909),
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF191919),
+        backgroundColor: const Color(0xDD191919),
         title: Text('طبقات البث • ${widget.channelTitle}', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(tooltip: _preview ? 'العودة للتحرير' : 'معاينة',
             onPressed: () => setState(() => _preview = !_preview),
             icon: Icon(_preview ? Icons.edit : Icons.visibility)),
+          TextButton(onPressed: _saving || _loading ? null : _toggleChannelPublication,
+            child: Text(_channelIsPublished ? 'إخفاء عن العامة' : 'نشر القناة')),
           TextButton(onPressed: _saving || _loading ? null : _saveDraft,
             child: const Text('حفظ كمسودة')),
           Padding(padding: const EdgeInsetsDirectional.only(end: 8),
@@ -244,8 +295,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
           aspectRatio: MediaQuery.of(context).orientation == Orientation.landscape ? 16/9 : 9/16,
           child: LayoutBuilder(builder: (context, constraints) {
             final size = Size(constraints.maxWidth, constraints.maxHeight);
-            return Container(color: Colors.black, child: Stack(fit:StackFit.expand, children: [
-              const Center(child:Icon(Icons.live_tv,color:Colors.white24,size:64)),
+            return Container(color: Colors.transparent, child: Stack(fit:StackFit.expand, children: [
               for (int i=0;i<_items.length;i++)
                 if (_items[i]['visible'] != false)
                   Positioned(
@@ -276,9 +326,9 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
               OutlinedButton.icon(onPressed:_addText,icon:const Icon(Icons.text_fields),label:const Text('إضافة نص')),
               OutlinedButton.icon(onPressed:_addImage,icon:const Icon(Icons.add_photo_alternate),label:const Text('إضافة صورة')),
               if (_selected>=0 && _selected<_items.length)
-                OutlinedButton.icon(onPressed:() => setState(() {
+                OutlinedButton.icon(onPressed:() { setState(() {
                   _items.removeAt(_selected); _selected = _items.isEmpty ? -1 : 0;
-                }),icon:const Icon(Icons.delete_outline),label:const Text('حذف')),
+                }); _syncPreview(); },icon:const Icon(Icons.delete_outline),label:const Text('حذف')),
             ],
           )),
           if (_selected>=0 && _selected<_items.length) _settingsPanel(_items[_selected]),
@@ -295,12 +345,12 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
         Row(children:[
           Expanded(child:Text(isText?'إعدادات النص':'إعدادات الصورة',style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold))),
           const Text('إظهار',style:TextStyle(color:Colors.white70)),
-          Switch(value:item['visible']!=false,onChanged:(v)=>setState(()=>item['visible']=v),activeColor:const Color(0xFFD6AC55)),
+          Switch(value:item['visible']!=false,onChanged:(v) { setState(()=>item['visible']=v); _syncPreview(); },activeColor:const Color(0xFFD6AC55)),
         ]),
-        _slider('العرض',_n(item['w'],.18),.04,.8,(v)=>setState(()=>item['w']=v)),
-        _slider('الارتفاع',_n(item['h'],.12),.04,.8,(v)=>setState(()=>item['h']=v)),
-        _slider('الشفافية',_n(item['opacity'],1),.1,1,(v)=>setState(()=>item['opacity']=v)),
-        if(isText) _slider('حجم الخط',_n(item['fontSize'],24),10,72,(v)=>setState(()=>item['fontSize']=v)),
+        _slider('العرض',_n(item['w'],.18),.04,.8,(v) { setState(()=>item['w']=v); _syncPreview(); }),
+        _slider('الارتفاع',_n(item['h'],.12),.04,.8,(v) { setState(()=>item['h']=v); _syncPreview(); }),
+        _slider('الشفافية',_n(item['opacity'],1),.1,1,(v) { setState(()=>item['opacity']=v); _syncPreview(); }),
+        if(isText) _slider('حجم الخط',_n(item['fontSize'],24),10,72,(v) { setState(()=>item['fontSize']=v); _syncPreview(); }),
         const Text('اسحب العنصر داخل شاشة المعاينة لتغيير مكانه',style:TextStyle(color:Colors.white54,fontSize:11)),
       ]),
     );
