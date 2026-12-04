@@ -43,10 +43,71 @@ class TvChannelOverlayService {
     } catch (_) { return load(channelId); }
   }
 
-  static Future<void> saveDraft(String channelId, List<Map<String, dynamic>> items) async {
+  static Future<Map<String, double>> loadVideoPosition(String channelId) async {
+    const fallback = {'x': 0.0, 'y': 0.0};
+    if (channelId.trim().isEmpty) return fallback;
+    try {
+      final draft = await _client.from('tv_channel_overlay_drafts')
+          .select('config').eq('channel_id', channelId).maybeSingle()
+          .timeout(const Duration(seconds: 5));
+      var config = draft?['config'];
+      if (config is! Map) {
+        final published = await _client.from('tv_channel_overlays')
+            .select('config').eq('channel_id', channelId).maybeSingle()
+            .timeout(const Duration(seconds: 5));
+        config = published?['config'];
+      }
+      final position = config is Map ? config['video_position'] : null;
+      if (position is! Map) return fallback;
+      return {
+        'x': (double.tryParse(position['x']?.toString() ?? '') ?? 0).clamp(-0.25, 0.25).toDouble(),
+        'y': (double.tryParse(position['y']?.toString() ?? '') ?? 0).clamp(-0.25, 0.25).toDouble(),
+      };
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  static Future<void> saveVideoPosition(String channelId, double x, double y) async {
+    if (channelId.trim().isEmpty) throw StateError('معرّف القناة غير صالح');
+    final draft = await _client.from('tv_channel_overlay_drafts')
+        .select('config').eq('channel_id', channelId).maybeSingle();
+    var config = draft?['config'];
+    if (config is! Map) {
+      final published = await _client.from('tv_channel_overlays')
+          .select('config').eq('channel_id', channelId).maybeSingle();
+      config = published?['config'];
+    }
+    final items = config is Map && config['items'] is List
+        ? (config['items'] as List).whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item)).toList()
+        : <Map<String, dynamic>>[];
     await _client.from('tv_channel_overlay_drafts').upsert({
       'channel_id': channelId,
-      'config': {'version': 1, 'items': items},
+      'config': {
+        'version': 1,
+        'items': items,
+        'video_position': {
+          'x': x.clamp(-0.25, 0.25).toDouble(),
+          'y': y.clamp(-0.25, 0.25).toDouble(),
+        },
+      },
+      'updated_by': _client.auth.currentUser?.id,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'channel_id');
+    await _client.rpc('publish_tv_channel_overlay', params: {'p_channel_id': channelId});
+  }
+
+  static Future<void> saveDraft(String channelId, List<Map<String, dynamic>> items) async {
+    final existing = await _client.from('tv_channel_overlay_drafts')
+        .select('config').eq('channel_id', channelId).maybeSingle();
+    final existingConfig = existing?['config'];
+    final videoPosition = existingConfig is Map ? existingConfig['video_position'] : null;
+    final config = <String, dynamic>{'version': 1, 'items': items};
+    if (videoPosition is Map) config['video_position'] = Map<String, dynamic>.from(videoPosition);
+    await _client.from('tv_channel_overlay_drafts').upsert({
+      'channel_id': channelId,
+      'config': config,
       'updated_by': _client.auth.currentUser?.id,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     }, onConflict: 'channel_id');
