@@ -75,6 +75,8 @@ class _AdminPageState extends State<AdminPage> {
   double sidebarWidth=110, sidebarButtonSize=42, packageFontSize=11, sectionFontSize=12, packageIconSize=15, packageItemHeight=38;
   double playerChannelListWidth = 300, playerChannelListHeight = 0.88, playerChannelFontSize = 14;
   bool playerChannelSettingsSaving = false;
+  int playerChannelFitMode = -1; // -1 السماح للمستخدم، 0 احتواء، 1 قص، 2 تمديد
+  bool playerChannelFitSettingsSaving = false;
   List<Map<String, dynamic>> users = [];
   List<Map<String, dynamic>> activeSessions = [];
   bool presenceLoading = false;
@@ -175,6 +177,7 @@ class _AdminPageState extends State<AdminPage> {
     loadThemePaletteSetting();
     _loadAdminSidebarSettings();
     _loadPlayerChannelListSettings();
+    _loadPlayerChannelFitSettings();
   }
 
   void _onThemeChanged() {
@@ -1260,7 +1263,7 @@ class _AdminPageState extends State<AdminPage> {
           title: 'قائمة القنوات داخل المشغّل',
           subtitle: 'التحكم بعرض القائمة وارتفاعها وحجم خط أسماء القنوات',
           icon: Icons.video_library_rounded,
-          children: [_playerChannelListSettingsCard()],
+          children: [_playerChannelListSettingsCard(), _playerChannelFitSettingsCard()],
         ),
         _settingsExpansion(
           title: 'عرض المحتوى والبوسترات',
@@ -2746,6 +2749,97 @@ class _AdminPageState extends State<AdminPage> {
     ]),
     TextButton(onPressed:()async{final p=await SharedPreferences.getInstance();for(final e in <String,double>{'shamflix_catalog_sidebar_width':110,'shamflix_catalog_sidebar_button':42,'shamflix_catalog_package_font':11,'shamflix_catalog_section_font':12,'shamflix_catalog_package_icon':15,'shamflix_catalog_package_height':38}.entries){await p.setDouble(e.key,e.value);}await _loadAdminSidebarSettings();appSettingsRefreshNotifier.value++;},child:const Text('إعادة ضبط')),
   ])));
+
+  Future<void> _loadPlayerChannelFitSettings() async {
+    try {
+      final row = await AuthService.client
+          .from('app_settings')
+          .select('setting_value')
+          .eq('setting_key', 'player_channel_fit')
+          .maybeSingle();
+      final value = row?['setting_value'];
+      final mode = value is Map ? value['mode']?.toString() : null;
+      if (!mounted) return;
+      setState(() {
+        playerChannelFitMode = mode == 'contain'
+            ? 0
+            : mode == 'cover'
+                ? 1
+                : mode == 'fill'
+                    ? 2
+                    : -1;
+      });
+    } catch (e) {
+      if (mounted) showMessage('تعذر تحميل إعداد طريقة عرض القنوات: $e', isError: true);
+    }
+  }
+
+  Future<void> _savePlayerChannelFitSettings() async {
+    if (playerChannelFitSettingsSaving) return;
+    setState(() => playerChannelFitSettingsSaving = true);
+    try {
+      final mode = playerChannelFitMode == 0
+          ? 'contain'
+          : playerChannelFitMode == 1
+              ? 'cover'
+              : playerChannelFitMode == 2
+                  ? 'fill'
+                  : 'allow';
+      await AuthService.client.from('app_settings').upsert({
+        'setting_key': 'player_channel_fit',
+        'setting_value': {'mode': mode},
+      }, onConflict: 'setting_key');
+      appSettingsRefreshNotifier.value++;
+      if (mounted) showMessage('تم حفظ طريقة عرض البث المباشر وتطبيقها على جميع المستخدمين');
+    } catch (e) {
+      if (mounted) showMessage('تعذر حفظ طريقة عرض القنوات: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => playerChannelFitSettingsSaving = false);
+    }
+  }
+
+  Widget _playerChannelFitSettingsCard() => Card(
+    color: adminPanel,
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('طريقة عرض صورة القنوات', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Text('هذا الإعداد خاص بالبث المباشر ويُطبّق على جميع المشاهدين. عند فرض وضع محدد يُخفى زر تغيير حجم الصورة من مشغّل القنوات.', style: TextStyle(color: adminSecondaryText, fontSize: 11, height: 1.5)),
+          const SizedBox(height: 8),
+          for (final option in <Map<String, dynamic>>[
+            {'value': -1, 'title': 'السماح للجميع بالاختيار', 'subtitle': 'كل مشاهد يختار الوضع من المشغّل'},
+            {'value': 2, 'title': 'تمديد فقط', 'subtitle': 'ملء الشاشة بالكامل وقد تتغير أبعاد الصورة'},
+            {'value': 0, 'title': 'مناسب لحجم الشاشة', 'subtitle': 'عرض الصورة كاملة دون قص أو تشويه'},
+            {'value': 1, 'title': 'ملء الشاشة مع قص', 'subtitle': 'ملء الشاشة مع احتمال قص أطراف الصورة'},
+          ])
+            RadioListTile<int>(
+              value: option['value'] as int,
+              groupValue: playerChannelFitMode,
+              activeColor: adminGold,
+              contentPadding: EdgeInsets.zero,
+              title: Text(option['title'] as String, style: TextStyle(color: adminText, fontSize: 13)),
+              subtitle: Text(option['subtitle'] as String, style: TextStyle(color: adminSecondaryText, fontSize: 11)),
+              onChanged: playerChannelFitSettingsSaving ? null : (value) {
+                if (value != null) setState(() => playerChannelFitMode = value);
+              },
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ElevatedButton.icon(
+              onPressed: playerChannelFitSettingsSaving ? null : _savePlayerChannelFitSettings,
+              icon: playerChannelFitSettingsSaving
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.save_rounded),
+              label: const Text('حفظ طريقة عرض القنوات'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _loadPlayerChannelListSettings() async {
     try {
