@@ -160,6 +160,115 @@ class _AdminPackagesPageState extends State<AdminPackagesPage> {
     }
   }
 
+  Future<void> _reorderPackageContent(Map<String, dynamic> item) async {
+    final packageId = item['id']?.toString() ?? '';
+    if (packageId.isEmpty || widget.contentType != 'channel') return;
+
+    try {
+      final rows = await AuthService.client
+          .from('content_package_items')
+          .select('id,content_id,sort_order')
+          .eq('package_id', packageId)
+          .eq('content_type', 'channel')
+          .order('sort_order')
+          .order('id');
+
+      final ids = rows
+          .map((row) => row['content_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toList();
+      if (ids.isEmpty) {
+        if (mounted) _message('هذه الباقة لا تحتوي على قنوات لترتيبها');
+        return;
+      }
+
+      final channelRows = await AuthService.client
+          .from('channels')
+          .select('id,name')
+          .inFilter('id', ids);
+      final names = {
+        for (final channel in channelRows)
+          channel['id'].toString(): channel['name']?.toString() ?? 'قناة'
+      };
+      final ordered = rows.map((row) => <String, dynamic>{
+        'id': row['id'].toString(),
+        'content_id': row['content_id'].toString(),
+        'name': names[row['content_id'].toString()] ?? 'قناة محذوفة',
+      }).toList();
+
+      final result = await showDialog<List<Map<String, dynamic>>>(
+        context: context,
+        builder: (dialogContext) {
+          var items = List<Map<String, dynamic>>.from(ordered);
+          return StatefulBuilder(
+            builder: (context, setDialogState) => Directionality(
+              textDirection: TextDirection.rtl,
+              child: AlertDialog(
+                backgroundColor: packagePanel,
+                title: Text('ترتيب قنوات ${item['name'] ?? ''}',
+                    style: TextStyle(color: packageGold)),
+                content: SizedBox(
+                  width: double.maxFinite,
+                  height: (MediaQuery.of(context).size.height * 0.65).clamp(280.0, 520.0),
+                  child: ReorderableListView.builder(
+                    itemCount: items.length,
+                    onReorder: (oldIndex, newIndex) {
+                      setDialogState(() {
+                        if (newIndex > oldIndex) newIndex--;
+                        final moved = items.removeAt(oldIndex);
+                        items.insert(newIndex, moved);
+                      });
+                    },
+                    itemBuilder: (context, index) {
+                      final channel = items[index];
+                      return ListTile(
+                        key: ValueKey(channel['id']),
+                        leading: CircleAvatar(
+                          backgroundColor: packageGold.withOpacity(0.15),
+                          child: Text('${index + 1}',
+                              style: TextStyle(color: packageGold)),
+                        ),
+                        title: Text(channel['name'].toString(),
+                            style: TextStyle(color: AppTheme.text)),
+                        trailing: Icon(Icons.drag_handle, color: packageGold),
+                      );
+                    },
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: Text('إلغاء',
+                        style: TextStyle(color: AppTheme.secondaryText)),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: packageGold,
+                      foregroundColor: AppTheme.text,
+                    ),
+                    onPressed: () => Navigator.pop(dialogContext, items),
+                    child: const Text('حفظ الترتيب'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+
+      if (result == null) return;
+      for (var index = 0; index < result.length; index++) {
+        await AuthService.client
+            .from('content_package_items')
+            .update({'sort_order': index + 1})
+            .eq('id', result[index]['id'].toString());
+      }
+      if (mounted) _message('تم حفظ ترتيب قنوات الباقة');
+    } catch (e) {
+      if (mounted) _message('تعذر ترتيب القنوات: $e', isError: true);
+    }
+  }
+
   Future<void> _deletePackage(Map<String, dynamic> item) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -259,6 +368,12 @@ class _AdminPackagesPageState extends State<AdminPackagesPage> {
                               subtitle: Text('الترتيب: ${item['sort_order'] ?? 0}',
                                   style: TextStyle(color: AppTheme.secondaryText)),
                               trailing: Wrap(children: [
+                                if (widget.contentType == 'channel')
+                                  IconButton(
+                                    tooltip: 'ترتيب قنوات الباقة',
+                                    onPressed: () => _reorderPackageContent(item),
+                                    icon: Icon(Icons.swap_vert, color: packageGold),
+                                  ),
                                 IconButton(
                                   tooltip: 'تنظيف الباقة أو حذف محتواها من التطبيق',
                                   onPressed: () => _managePackageContent(item),
