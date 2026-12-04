@@ -18,8 +18,7 @@ class TvChannelOverlayService {
       final config = row?['config'];
       if (config is! Map || config['items'] is! List) return [];
       return (config['items'] as List).whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .where((item) => item['visible'] != false).toList();
+          .map((item) => Map<String, dynamic>.from(item)).toList();
     } catch (_) { return []; }
   }
 
@@ -275,7 +274,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
     return Row(children:[
       SizedBox(width:68,child:Text(label,style:const TextStyle(color:Colors.white70,fontSize:12))),
       Expanded(child:Slider(value:value.clamp(min,max),min:min,max:max,onChanged:onChanged,activeColor:const Color(0xFFD6AC55))),
-      SizedBox(width:42,child:Text('\${(value*100).round()}%',textAlign:TextAlign.end,style:const TextStyle(color:Colors.white54,fontSize:11))),
+      SizedBox(width:42,child:Text(value <= 1 ? '\${(value*100).round()}%' : value.round().toString(),textAlign:TextAlign.end,style:const TextStyle(color:Colors.white54,fontSize:11))),
     ]);
   }
 }
