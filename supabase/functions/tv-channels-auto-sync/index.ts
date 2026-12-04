@@ -481,7 +481,7 @@ async function fetchJsonDocument(url: string, sourceId: string): Promise<any> {
   catch { throw new Error(sourceId + " did not return valid JSON"); }
 }
 
-function makeJsonEntry(source: PlaylistSource, item: any, position: number, country = "", group = "") {
+function makeJsonEntry(source: PlaylistSource, item: any, position: number, country = "", group = ""): ReturnType<typeof parseM3u>[number] | null {
   const name = clean(item?.name || item?.title || item?.["tvg-name"] || item?.channel_name);
   const rawUrl = clean(item?.url || item?.stream_url || item?.streamUrl || item?.link);
   const url = safeStreamUrl(rawUrl, true);
