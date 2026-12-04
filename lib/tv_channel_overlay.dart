@@ -509,6 +509,8 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
           const Text('إظهار',style:TextStyle(color:Colors.white70)),
           Switch(value:item['visible']!=false,onChanged:(v) { setState(()=>item['visible']=v); _syncPreview(); },activeColor:const Color(0xFFD6AC55)),
         ]),
+        _slider('الموقع الأفقي',_n(item['x'],.5),0,(1-_n(item['w'],.18)).clamp(.02,1.0).toDouble(),(v) { setState(()=>item['x']=v); _syncPreview(); }),
+        _slider('الموقع العمودي',_n(item['y'],.1),0,(1-_n(item['h'],.12)).clamp(.02,1.0).toDouble(),(v) { setState(()=>item['y']=v); _syncPreview(); }),
         _slider('العرض',_n(item['w'],.18),.04,.8,(v) { setState(()=>item['w']=v); _syncPreview(); }),
         _slider('الارتفاع',_n(item['h'],.12),.04,.8,(v) { setState(()=>item['h']=v); _syncPreview(); }),
         _slider('الشفافية',_n(item['opacity'],1),.1,1,(v) { setState(()=>item['opacity']=v); _syncPreview(); }),
