@@ -4538,10 +4538,12 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   Future<void> _loadChannels() async {
     final allChannelRows = <Map<String, dynamic>>[];
     for (var offset = 0;; offset += 500) {
-      final page = await AuthService.client.from('channels')
-          .select().eq('is_published', true)
-          .order('name').order('id')
-          .range(offset, offset + 499);
+      final page = AuthService.isAdmin
+          ? await AuthService.client.from('channels').select()
+              .order('name').order('id').range(offset, offset + 499)
+          : await AuthService.client.from('channels').select()
+              .eq('is_published', true).order('name').order('id')
+              .range(offset, offset + 499);
       allChannelRows.addAll(
         page.map((row) => Map<String, dynamic>.from(row)),
       );
@@ -4569,10 +4571,11 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
       channels = [];
       return;
     }
-    final rows = await AuthService.client.from('channels')
-        .select().inFilter('id', ids)
-        .eq('is_published', true)
-        .order('name');
+    final rows = AuthService.isAdmin
+        ? await AuthService.client.from('channels').select()
+            .inFilter('id', ids).order('name')
+        : await AuthService.client.from('channels').select()
+            .inFilter('id', ids).eq('is_published', true).order('name');
     channels = rows.map((row) => Map<String, dynamic>.from(row)).toList();
   }
 
@@ -5202,10 +5205,17 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   Future<void> _editCurrentChannelOverlay() async {
     if (!AuthService.isAdmin || _currentChannelId.isEmpty) return;
     final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => TvChannelOverlayEditorPage(
+      PageRouteBuilder<bool>(
+        opaque: false,
+        barrierColor: Colors.transparent,
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (_, __, ___) => TvChannelOverlayEditorPage(
           channelId: _currentChannelId,
           channelTitle: _currentChannelTitle,
+          channelIsPublished: _currentChannelIndex >= 0 &&
+              _currentChannelIndex < widget.channelQueue.length &&
+              widget.channelQueue[_currentChannelIndex]['is_published'] == true,
         ),
       ),
     );
@@ -6715,8 +6725,21 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
                         fit: _currentVideoFit,
                         controls: NoVideoControls,
                       ),
-                    if (!opening && widget.contentType == 'channel' && _channelOverlayItems.isNotEmpty)
-                      Positioned.fill(child: TvChannelOverlayLayer(items: _channelOverlayItems)),
+                    if (!opening && widget.contentType == 'channel')
+                      ValueListenableBuilder<Map<String, dynamic>?>(
+                        valueListenable: TvChannelOverlayService.editorPreview,
+                        builder: (context, preview, _) {
+                          final isOwnDraft = AuthService.isAdmin && preview != null &&
+                              preview['channel_id'] == _currentChannelId && preview['items'] is List;
+                          final visibleItems = isOwnDraft
+                              ? (preview!['items'] as List).whereType<Map>()
+                                  .map((item) => Map<String, dynamic>.from(item)).toList()
+                              : _channelOverlayItems;
+                          return visibleItems.isEmpty
+                              ? const SizedBox.shrink()
+                              : Positioned.fill(child: TvChannelOverlayLayer(items: visibleItems));
+                        },
+                      ),
                     if (opening)
                       Center(child: CircularProgressIndicator(color: gold)),
                     if (controlsLocked)
