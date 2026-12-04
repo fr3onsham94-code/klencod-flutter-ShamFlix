@@ -5265,6 +5265,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   bool landscape = true;
   bool controlsLocked = false;
   int videoFitMode = 0; // 0: احتواء، 1: ملء مع قص، 2: تمديد.
+  int? _adminChannelFitMode; // null/ -1: السماح للمستخدم، وإلا وضع مفروض من الإدارة.
   late int currentServerIndex;
   late List<Map<String, dynamic>> _runtimeServers;
   late int _currentChannelIndex;
@@ -5571,6 +5572,27 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       _qualityMasterServerIndex = currentServerIndex;
       _selectedQualityVariant = null;
       _qualityVariants = const [];
+      if (widget.contentType == 'channel') {
+        try {
+          final row = await AuthService.client
+              .from('app_settings')
+              .select('setting_value')
+              .eq('setting_key', 'player_channel_fit')
+              .maybeSingle()
+              .timeout(const Duration(seconds: 5));
+          final value = row?['setting_value'];
+          final mode = value is Map ? value['mode']?.toString() : null;
+          _adminChannelFitMode = mode == 'contain'
+              ? 0
+              : mode == 'cover'
+                  ? 1
+                  : mode == 'fill'
+                      ? 2
+                      : -1;
+        } catch (_) {
+          _adminChannelFitMode = -1;
+        }
+      }
       await player.open(Media(_currentPlaybackUrl!, httpHeaders: _headersForServer())).timeout(const Duration(seconds: 20));
       if (!mounted) return;
       await _savePreferredServer();
@@ -5579,7 +5601,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       final savedFit = prefs.getInt('${_settingsPrefix}_fit') ?? (widget.contentType == 'channel' ? 2 : 0);
       if (_playbackSpeeds.contains(savedRate)) await player.setRate(savedRate);
       if (mounted) setState(() {
-        videoFitMode = savedFit.clamp(0, 2).toInt();
+        videoFitMode = widget.contentType == 'channel' &&
+                _adminChannelFitMode != null && _adminChannelFitMode! >= 0
+            ? _adminChannelFitMode!
+            : savedFit.clamp(0, 2).toInt();
         opening = false;
         error = null;
       });
@@ -6794,6 +6819,7 @@ void _toggleControlsLock() {
   }
 
   void _cycleVideoFit() {
+    if (widget.contentType == 'channel' && _adminChannelFitMode != null && _adminChannelFitMode! >= 0) return;
     setState(() => videoFitMode = (videoFitMode + 1) % 3);
     _savePlayerSetting('fit', videoFitMode);
     _showControls();
@@ -7191,11 +7217,14 @@ void _toggleControlsLock() {
                                                         label: '${player.state.rate}x',
                                                         onTap: _pickSpeed,
                                                       ),
-                                                      _toolButton(
-                                                        icon: Icons.fit_screen_rounded,
-                                                        label: appText('حجم الصورة', 'Picture Size', 'Görüntü Boyutu'),
-                                                        onTap: _cycleVideoFit,
-                                                      ),
+                                                      if (widget.contentType != 'channel' ||
+                                                          _adminChannelFitMode == null ||
+                                                          _adminChannelFitMode! < 0)
+                                                        _toolButton(
+                                                          icon: Icons.fit_screen_rounded,
+                                                          label: appText('حجم الصورة', 'Picture Size', 'Görüntü Boyutu'),
+                                                          onTap: _cycleVideoFit,
+                                                        ),
                                                       _toolButton(
                                                         icon: controlsLocked
                                                             ? Icons.lock_open_rounded
