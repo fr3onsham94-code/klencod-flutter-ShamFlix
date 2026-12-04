@@ -165,23 +165,30 @@ class _AdminPackagesPageState extends State<AdminPackagesPage> {
     if (packageId.isEmpty || widget.contentType != 'channel') return;
 
     try {
-      final rows = await AuthService.client
-          .from('content_package_items')
-          .select('id,content_id,sort_order')
-          .eq('package_id', packageId)
-          .eq('content_type', 'channel')
-          .order('sort_order')
-          .order('id');
+      // Read every link in a stable order; do not rely on a single PostgREST page.
+      final rows = <Map<String, dynamic>>[];
+      for (var offset = 0;; offset += 500) {
+        final page = await AuthService.client
+            .from('content_package_items')
+            .select('id,content_id,sort_order')
+            .eq('package_id', packageId)
+            .eq('content_type', 'channel')
+            .order('sort_order')
+            .order('id')
+            .range(offset, offset + 499);
+        rows.addAll(page.map((row) => Map<String, dynamic>.from(row)));
+        if (page.length < 500) break;
+      }
+
+      if (rows.isEmpty) {
+        if (mounted) _message('هذه الباقة لا تحتوي على قنوات لترتيبها');
+        return;
+      }
 
       final ids = rows
           .map((row) => row['content_id']?.toString() ?? '')
           .where((id) => id.isNotEmpty)
           .toList();
-      if (ids.isEmpty) {
-        if (mounted) _message('هذه الباقة لا تحتوي على قنوات لترتيبها');
-        return;
-      }
-
       final channelRows = await AuthService.client
           .from('channels')
           .select('id,name')
@@ -286,13 +293,42 @@ class _AdminPackagesPageState extends State<AdminPackagesPage> {
       );
 
       if (result == null) return;
+
+      // Two-phase write prevents collisions when sort_order has a unique constraint.
+      // Use the same zero-based convention as the live TV package ordering.
       for (var index = 0; index < result.length; index++) {
         await AuthService.client
             .from('content_package_items')
-            .update({'sort_order': index + 1})
-            .eq('id', result[index]['id'].toString());
+            .update({'sort_order': -(index + 1)})
+            .eq('id', result[index]['id'].toString())
+            .eq('package_id', packageId);
       }
-      if (mounted) _message('تم حفظ ترتيب قنوات الباقة');
+      for (var index = 0; index < result.length; index++) {
+        await AuthService.client
+            .from('content_package_items')
+            .update({'sort_order': index})
+            .eq('id', result[index]['id'].toString())
+            .eq('package_id', packageId);
+      }
+
+      // Read back from the database and verify the exact order before reporting success.
+      final savedRows = await AuthService.client
+          .from('content_package_items')
+          .select('id,sort_order')
+          .eq('package_id', packageId)
+          .eq('content_type', 'channel')
+          .order('sort_order')
+          .order('id')
+          .range(0, result.length - 1);
+      final savedIds = savedRows.map((row) => row['id'].toString()).toList();
+      final expectedIds = result.map((row) => row['id'].toString()).toList();
+      if (savedIds.length != expectedIds.length ||
+          List.generate(savedIds.length, (i) => savedIds[i] == expectedIds[i])
+              .any((matches) => !matches)) {
+        throw Exception('ترتيب القنوات المحفوظ لا يطابق الترتيب المطلوب');
+      }
+
+      if (mounted) _message('تم حفظ ترتيب القنوات والتحقق منه');
     } catch (e) {
       if (mounted) _message('تعذر ترتيب القنوات: $e', isError: true);
     }
