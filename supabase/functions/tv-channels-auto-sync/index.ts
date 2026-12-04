@@ -88,9 +88,9 @@ function canonicalChannelName(name: string): string {
     "BH","OM","JO","LB","SY","IQ","MA","DZ","TN","LY","SD","YE","PS"
   ]);
   for (let i = 0; i < 3; i++) {
-    const suffix = value.match(/(?:^|[\\s|_./-])([A-Z]{2})[)\\]]?$/i);
+    const suffix = value.match(/(?:^|[\s|_./-])([A-Z]{2})[)\\]]?$/i);
     if (suffix && regionCodes.has(suffix[1].toUpperCase())) {
-      value = value.slice(0, suffix.index).trim().replace(/[([\\s|_./-]+$/, "");
+      value = value.slice(0, suffix.index).trim().replace(/[([\s|_./-]+$/, "");
       continue;
     }
     const cleaned = baseChannelName(value);
@@ -103,8 +103,8 @@ function canonicalChannelName(name: string): string {
   // leaves Sport TV, Sport Klub, and other distinct brands untouched.
   let normalized = normalizeName(value);
   normalized = normalized
-    .replace(/sports(?=\\d)/g, "sport")
-    .replace(/سبورت(?=\\d)/g, "sport");
+    .replace(/sports(?=\d)/g, "sport")
+    .replace(/سبورت(?=\d)/g, "sport");
   return normalized;
 }
 
