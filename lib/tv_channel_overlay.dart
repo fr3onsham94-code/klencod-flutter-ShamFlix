@@ -208,7 +208,7 @@ class TvChannelOverlayEditorPage extends StatefulWidget {
 class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage> {
   final List<Map<String, dynamic>> _items = [];
   int _selected = -1;
-  bool _loading = true, _saving = false, _preview = false;
+  bool _loading = true, _saving = false, _preview = false, _settingsExpanded = true;
   late bool _channelIsPublished = widget.channelIsPublished;
   Timer? _draftSaveTimer;
 
@@ -500,23 +500,74 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
   }
 
   Widget _settingsPanel(Map<String,dynamic> item) {
-    final isText=item['type']=='text';
-    return Container(
-      padding:const EdgeInsets.fromLTRB(16,4,16,12),color:const Color(0xFF191919),
-      child:Column(mainAxisSize:MainAxisSize.min,children:[
-        Row(children:[
-          Expanded(child:Text(isText?'إعدادات النص':'إعدادات الصورة',style:const TextStyle(color:Colors.white,fontWeight:FontWeight.bold))),
-          const Text('إظهار',style:TextStyle(color:Colors.white70)),
-          Switch(value:item['visible']!=false,onChanged:(v) { setState(()=>item['visible']=v); _syncPreview(); },activeColor:const Color(0xFFD6AC55)),
-        ]),
-        _slider('الموقع الأفقي',_n(item['x'],.5),0,(1-_n(item['w'],.18)).clamp(.02,1.0).toDouble(),(v) { setState(()=>item['x']=v); _syncPreview(); }),
-        _slider('الموقع العمودي',_n(item['y'],.1),0,(1-_n(item['h'],.12)).clamp(.02,1.0).toDouble(),(v) { setState(()=>item['y']=v); _syncPreview(); }),
-        _slider('العرض',_n(item['w'],.18),.04,.8,(v) { setState(()=>item['w']=v); _syncPreview(); }),
-        _slider('الارتفاع',_n(item['h'],.12),.04,.8,(v) { setState(()=>item['h']=v); _syncPreview(); }),
-        _slider('الشفافية',_n(item['opacity'],1),.1,1,(v) { setState(()=>item['opacity']=v); _syncPreview(); }),
-        if(isText) _slider('حجم الخط',_n(item['fontSize'],24),10,72,(v) { setState(()=>item['fontSize']=v); _syncPreview(); }),
-        const Text('اسحب العنصر داخل شاشة المعاينة لتغيير مكانه',style:TextStyle(color:Colors.white54,fontSize:11)),
-      ]),
+    final isText = item['type'] == 'text';
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.38,
+      ),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+        decoration: const BoxDecoration(
+          color: Color(0xF2191919),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    isText ? 'إعدادات النص' : 'إعدادات الصورة',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => setState(() => _settingsExpanded = !_settingsExpanded),
+                  icon: Icon(_settingsExpanded ? Icons.expand_more : Icons.expand_less, color: const Color(0xFFD6AC55)),
+                  label: Text(_settingsExpanded ? 'تصغير' : 'عرض الإعدادات', style: const TextStyle(color: Color(0xFFD6AC55))),
+                ),
+                const Text('إظهار', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                Switch(
+                  value: item['visible'] != false,
+                  onChanged: (v) { setState(() => item['visible'] = v); _syncPreview(); },
+                  activeColor: const Color(0xFFD6AC55),
+                ),
+              ],
+            ),
+            if (_settingsExpanded)
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _slider('الموقع الأفقي', _n(item['x'], .5), 0,
+                        (1 - _n(item['w'], .18)).clamp(.02, 1.0).toDouble(),
+                        (v) { setState(() => item['x'] = v); _syncPreview(); }),
+                      _slider('الموقع العمودي', _n(item['y'], .1), 0,
+                        (1 - _n(item['h'], .12)).clamp(.02, 1.0).toDouble(),
+                        (v) { setState(() => item['y'] = v); _syncPreview(); }),
+                      _slider('العرض', _n(item['w'], .18), .04, .8,
+                        (v) { setState(() => item['w'] = v); _syncPreview(); }),
+                      _slider('الارتفاع', _n(item['h'], .12), .04, .8,
+                        (v) { setState(() => item['h'] = v); _syncPreview(); }),
+                      _slider('الشفافية', _n(item['opacity'], 1), .1, 1,
+                        (v) { setState(() => item['opacity'] = v); _syncPreview(); }),
+                      if (isText)
+                        _slider('حجم الخط', _n(item['fontSize'], 24), 10, 72,
+                          (v) { setState(() => item['fontSize'] = v); _syncPreview(); }),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text('اسحب العنصر داخل شاشة المعاينة لتغيير مكانه',
+                          style: TextStyle(color: Colors.white54, fontSize: 11)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
