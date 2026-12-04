@@ -43,7 +43,7 @@ class TvChannelOverlayService {
     final extension = (file.extension ?? 'png').toLowerCase();
     const allowed = {'png', 'jpg', 'jpeg', 'webp'};
     if (!allowed.contains(extension)) throw StateError('صيغة الصورة غير مدعومة');
-    final path = '$channelId/\${DateTime.now().microsecondsSinceEpoch}.$extension';
+    final path = '$channelId/${DateTime.now().microsecondsSinceEpoch}.$extension';
     final contentType = extension == 'jpg' || extension == 'jpeg' ? 'image/jpeg' : 'image/$extension';
     await _client.storage.from(_overlayBucket).uploadBinary(
       path, bytes, fileOptions: FileOptions(contentType: contentType, upsert: false),
@@ -148,7 +148,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
     controller.dispose();
     if (value == null || value.isEmpty) return;
     setState(() {
-      _items.add({'id':'text-\${DateTime.now().microsecondsSinceEpoch}','type':'text','text':value,
+      _items.add({'id':'text-${DateTime.now().microsecondsSinceEpoch}','type':'text','text':value,
         'x':.68,'y':.08,'w':.25,'h':.12,'fontSize':26,'opacity':1.0,'visible':true,'color':'4294967295'});
       _selected = _items.length - 1;
     });
@@ -160,7 +160,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
       final url = await TvChannelOverlayService.uploadImage(widget.channelId);
       if (!mounted) return;
       setState(() {
-        _items.add({'id':'image-\${DateTime.now().microsecondsSinceEpoch}','type':'image','url':url,
+        _items.add({'id':'image-${DateTime.now().microsecondsSinceEpoch}','type':'image','url':url,
           'x':.72,'y':.05,'w':.18,'h':.18,'opacity':1.0,'visible':true});
         _selected = _items.length - 1;
       });
@@ -194,7 +194,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
       backgroundColor: const Color(0xFF090909),
       appBar: AppBar(
         backgroundColor: const Color(0xFF191919),
-        title: Text('طبقات البث • \${widget.channelTitle}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text('طبقات البث • ${widget.channelTitle}', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(tooltip: _preview ? 'العودة للتحرير' : 'معاينة',
             onPressed: () => setState(() => _preview = !_preview),
@@ -274,7 +274,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
     return Row(children:[
       SizedBox(width:68,child:Text(label,style:const TextStyle(color:Colors.white70,fontSize:12))),
       Expanded(child:Slider(value:value.clamp(min,max),min:min,max:max,onChanged:onChanged,activeColor:const Color(0xFFD6AC55))),
-      SizedBox(width:42,child:Text(value <= 1 ? '\${(value*100).round()}%' : value.round().toString(),textAlign:TextAlign.end,style:const TextStyle(color:Colors.white54,fontSize:11))),
+      SizedBox(width:42,child:Text(value <= 1 ? '${(value*100).round()}%' : value.round().toString(),textAlign:TextAlign.end,style:const TextStyle(color:Colors.white54,fontSize:11))),
     ]);
   }
 }
