@@ -1244,19 +1244,21 @@ async function disableInactiveSourceServers(db: any, activeSourceIds: Set<string
   return staleServerIds.length;
 }
 
-async function hideInactiveImportedChannels(db: any) {
-  const activeChannelIds = new Set<string>();
-  for (let offset = 0; ; offset += 1000) {
-    // Manual playback rows have source_id = NULL. They are intentionally
-    // outside source cleanup and must continue to keep their channels visible.
-    const { data, error } = await db.from("playback_servers")
-      .select("channel_id")
-      .not("channel_id", "is", null)
-      .eq("is_active", true)
-      .order("channel_id").range(offset, offset + 999);
-    if (error) throw new Error("active channel lookup: " + JSON.stringify(error));
-    for (const row of data || []) if (row.channel_id) activeChannelIds.add(String(row.channel_id));
-    if (!data || data.length < 1000) break;
+async function deleteInactiveImportedChannels(db: any, knownActiveChannelIds?: Set<string>) {
+  const activeChannelIds = knownActiveChannelIds || new Set<string>();
+  if (!knownActiveChannelIds) {
+    for (let offset = 0; ; offset += 1000) {
+      // Any active playback link keeps the channel, including manually added links
+      // and links supplied by another still-active source.
+      const { data, error } = await db.from("playback_servers")
+        .select("channel_id")
+        .not("channel_id", "is", null)
+        .eq("is_active", true)
+        .order("channel_id").range(offset, offset + 999);
+      if (error) throw new Error("active channel lookup: " + JSON.stringify(error));
+      for (const row of data || []) if (row.channel_id) activeChannelIds.add(String(row.channel_id));
+      if (!data || data.length < 1000) break;
+    }
   }
 
   const importedIds: string[] = [];
@@ -1267,39 +1269,21 @@ async function hideInactiveImportedChannels(db: any) {
     for (const row of data || []) importedIds.push(String(row.id));
     if (!data || data.length < 1000) break;
   }
-  const visible = importedIds.filter(id => activeChannelIds.has(id));
-  const hidden = importedIds.filter(id => !activeChannelIds.has(id));
-  for (let i = 0; i < visible.length; i += 500) {
-    const { error } = await db.from("channels").update({ is_published: true }).in("id", visible.slice(i, i + 500));
-    if (error) throw new Error("restore channel visibility: " + JSON.stringify(error));
-  }
-  for (let i = 0; i < hidden.length; i += 500) {
-    const { error } = await db.from("channels").update({ is_published: false }).in("id", hidden.slice(i, i + 500));
-    if (error) throw new Error("hide channel visibility: " + JSON.stringify(error));
+
+  const inactiveIds = importedIds.filter(id => !activeChannelIds.has(id));
+  // Package items do not have a channel foreign key, so remove memberships
+  // explicitly before deleting the imported channel rows.
+  for (let i = 0; i < inactiveIds.length; i += 500) {
+    const batch = inactiveIds.slice(i, i + 500);
+    const { error: membershipError } = await db.from("content_package_items")
+      .delete().eq("content_type", "channel").in("content_id", batch);
+    if (membershipError) throw new Error("inactive channel package cleanup: " + JSON.stringify(membershipError));
+    const { error: channelError } = await db.from("channels").delete().in("id", batch);
+    if (channelError) throw new Error("inactive imported channel deletion: " + JSON.stringify(channelError));
   }
 
-  const { data: packages, error: packageError } = await db.from("content_packages")
-    .select("id").eq("content_type", "channel").like("name", "قنوات تلقائية — %");
-  if (packageError) throw new Error("automatic package lookup: " + JSON.stringify(packageError));
-  const packageIds = (packages || []).map((row: any) => String(row.id));
-  if (packageIds.length) {
-    const staleIds: string[] = [];
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await db.from("content_package_items")
-        .select("id,content_id").in("package_id", packageIds).eq("content_type", "channel")
-        .order("id").range(offset, offset + 999);
-      if (error) throw new Error("automatic package membership lookup: " + JSON.stringify(error));
-      for (const item of data || []) {
-        if (!activeChannelIds.has(String(item.content_id))) staleIds.push(String(item.id));
-      }
-      if (!data || data.length < 1000) break;
-    }
-    for (let i = 0; i < staleIds.length; i += 500) {
-      const { error } = await db.from("content_package_items").delete().in("id", staleIds.slice(i, i + 500));
-      if (error) throw new Error("automatic package cleanup: " + JSON.stringify(error));
-    }
-  }
   await deleteEmptyAutomaticChannelPackages(db);
+  return { deleted: inactiveIds.length, preserved: importedIds.length - inactiveIds.length };
 }
 
 async function setBuiltinImportEnabled(db: any, enabled: boolean) {
@@ -1318,7 +1302,7 @@ async function setBuiltinImportEnabled(db: any, enabled: boolean) {
         .update({ is_active: false }).in("source_id", sourceIds);
       if (pauseError) throw new Error("Built-in stream pause: " + JSON.stringify(pauseError));
     }
-    await hideInactiveImportedChannels(db);
+    await deleteInactiveImportedChannels(db);
     return { enabled: false, hiddenImmediately: true };
   }
 
@@ -1719,12 +1703,11 @@ async function syncChannels(db: any, runId?: string) {
     if (error) throw error;
   }
 
-  // Hide channels that no longer have any active source stream from automatic channel
-  // packages. If another active source still provides the same channel, it stays visible.
+  // Permanently remove imported channel rows that no longer have any active
+  // playback link. A channel with another active source (or a manual active link)
+  // remains untouched. Package memberships are removed before the channel row.
   const activeSourceChannelIds = new Set<string>();
   for (let offset = 0; ; offset += 1000) {
-    // Count active manual rows (source_id IS NULL) for visibility only.
-    // Their playback rows are never updated, pruned, or deleted by source sync.
     const { data, error } = await db.from("playback_servers")
       .select("channel_id")
       .not("channel_id", "is", null)
@@ -1735,59 +1718,7 @@ async function syncChannels(db: any, runId?: string) {
     for (const row of data || []) if (row.channel_id) activeSourceChannelIds.add(String(row.channel_id));
     if (!data || data.length < 1000) break;
   }
-
-  // The all-channels screen reads channels.is_published directly, so synchronize
-  // publication state as well as automatic package membership.
-  const importedChannelIds: string[] = [];
-  for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await db.from("channels")
-      .select("id")
-      .not("external_source_key","is",null)
-      .order("id")
-      .range(offset, offset + 999);
-    if (error) throw new Error("imported channel visibility lookup: " + JSON.stringify(error));
-    for (const row of data || []) importedChannelIds.push(String(row.id));
-    if (!data || data.length < 1000) break;
-  }
-  const visibleImportedIds = importedChannelIds.filter(id => activeSourceChannelIds.has(id));
-  const hiddenImportedIds = importedChannelIds.filter(id => !activeSourceChannelIds.has(id));
-  for (let i=0; i<visibleImportedIds.length; i+=500) {
-    const { error } = await db.from("channels")
-      .update({ is_published: true })
-      .in("id", visibleImportedIds.slice(i,i+500));
-    if (error) throw new Error("restore active channel visibility: " + JSON.stringify(error));
-  }
-  for (let i=0; i<hiddenImportedIds.length; i+=500) {
-    const { error } = await db.from("channels")
-      .update({ is_published: false })
-      .in("id", hiddenImportedIds.slice(i,i+500));
-    if (error) throw new Error("hide paused-only channels: " + JSON.stringify(error));
-  }
-
-  const autoPackageIds = [...packageIds.values()].map(String);
-  if (autoPackageIds.length) {
-    const staleMembershipIds: string[] = [];
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await db.from("content_package_items")
-        .select("id,content_id")
-        .in("package_id", autoPackageIds)
-        .eq("content_type","channel")
-        .order("id")
-        .range(offset, offset + 999);
-      if (error) throw new Error("automatic package membership lookup: " + JSON.stringify(error));
-      for (const item of data || []) {
-        if (!activeSourceChannelIds.has(String(item.content_id))) staleMembershipIds.push(String(item.id));
-      }
-      if (!data || data.length < 1000) break;
-    }
-    for (let i=0; i<staleMembershipIds.length; i+=500) {
-      const { error } = await db.from("content_package_items")
-        .delete()
-        .in("id", staleMembershipIds.slice(i,i+500));
-      if (error) throw new Error("automatic package membership cleanup: " + JSON.stringify(error));
-    }
-  }
-  await deleteEmptyAutomaticChannelPackages(db);
+  const inactiveChannelCleanup = await deleteInactiveImportedChannels(db, activeSourceChannelIds);
 
   return {
     channels: channelRows.length,
@@ -1804,6 +1735,8 @@ async function syncChannels(db: any, runId?: string) {
     customSources: customRows.length,
     disabledStaleServers,
     mergedDuplicateChannels: dedupeResult.mergedChannels,
+    deletedInactiveChannels: inactiveChannelCleanup.deleted,
+    preservedChannelsWithActiveLinks: inactiveChannelCleanup.preserved,
   };
 }
 
