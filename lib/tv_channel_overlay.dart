@@ -131,7 +131,8 @@ class TvChannelOverlayEditorPage extends StatefulWidget {
   final String channelId;
   final String channelTitle;
   final bool channelIsPublished;
-  const TvChannelOverlayEditorPage({super.key, required this.channelId, required this.channelTitle, this.channelIsPublished = true});
+  final VoidCallback? onChannelPublicationChanged;
+  const TvChannelOverlayEditorPage({super.key, required this.channelId, required this.channelTitle, this.channelIsPublished = true, this.onChannelPublicationChanged});
   @override
   State<TvChannelOverlayEditorPage> createState() => _TvChannelOverlayEditorPageState();
 }
@@ -169,7 +170,9 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
 
   @override
   void dispose() {
+    final hadPendingDraft = _draftSaveTimer?.isActive ?? false;
     _draftSaveTimer?.cancel();
+    if (hadPendingDraft) unawaited(TvChannelOverlayService.saveDraft(widget.channelId, _items).catchError((_) {}));
     if (TvChannelOverlayService.editorPreview.value?['channel_id'] == widget.channelId) {
       TvChannelOverlayService.editorPreview.value = null;
     }
@@ -239,6 +242,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
       await TvChannelOverlayService.setChannelPublished(widget.channelId, !_channelIsPublished);
       if (!mounted) return;
       setState(() => _channelIsPublished = !_channelIsPublished);
+      widget.onChannelPublicationChanged?.call();
       _message(_channelIsPublished ? 'تم نشر القناة للعامة' : 'أصبحت القناة متاحة للإدارة فقط');
     } catch (error) {
       if (mounted) _message('تعذر تغيير حالة نشر القناة: $error', error: true);
