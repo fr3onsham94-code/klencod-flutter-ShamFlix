@@ -1799,7 +1799,7 @@ async function syncChannels(db: any, runId?: string) {
     ],
     retainedServerLimit: 2,
     retentionScope: "two latest URLs per channel, source, and quality",
-    languageFilter: { builtIn: ["Arabic", "Turkish"], custom: "all" },
+    languageFilter: { allSources: ["Arabic", "Turkish", "Sports worldwide"] },
     filteredEntries: sourceResults.reduce((n,x)=>n+x.entries.length,0),
     customSources: customRows.length,
     disabledStaleServers,
