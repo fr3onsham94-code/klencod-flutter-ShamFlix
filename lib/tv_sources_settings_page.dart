@@ -1245,7 +1245,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
               FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: Colors.red.shade800),
                 onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('استبعاد الروابط الفاشلة'),
+                child: const Text('استبعاد القنوات المتوقفة'),
               ),
           ],
         ),
@@ -1264,7 +1264,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
             throw StateError(updateData is Map ? (updateData['error']?.toString() ?? 'تعذر استبعاد الروابط') : 'تعذر استبعاد الروابط');
           }
         }
-        if (mounted) _message('تم استبعاد ${ids.length} رابط فاشل من هذا المصدر');
+        if (mounted) _message('تم استبعاد ${failed.map((row) => row['channel_id']).toSet().length} قناة متوقفة من هذا المصدر');
       });
     } catch (e) {
       if (mounted) _message('تعذر فحص المصدر: $e', error: true);
