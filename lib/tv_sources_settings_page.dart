@@ -1071,7 +1071,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       final synced = await _syncNow();
       await _loadSources();
       if (synced && mounted) {
-        _message(active ? 'تم تفعيل المصدر ومزامنة قنواته' : 'تم إيقاف المصدر وإخفاء قنواته غير المدعومة');
+        _message(active ? 'تم تفعيل المصدر ومزامنة قنواته' : 'تم إيقاف المصدر وحذف قنواته التي لا تملك أي مصدر نشط آخر');
       }
     } catch (e) {
       _message('تعذر تحديث المصدر: $e', error: true);
@@ -1089,7 +1089,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
         backgroundColor: AppTheme.panel,
         title: Text('حذف المصدر؟', style: TextStyle(color: AppTheme.text)),
         content: Text(
-          'سيُحذف المصدر «${source['name']}» وتُعطّل روابطه. تبقى القناة ظاهرة فقط إذا كان هناك مصدر آخر نشط يزوّدها.',
+          'سيُحذف المصدر «${source['name']}» وتُعطّل روابطه. تُحذف قنواته من جدول القنوات إذا لم يكن لها أي مصدر نشط آخر، وتبقى القناة إذا كان مصدر آخر نشط يزوّدها.',
           style: TextStyle(color: AppTheme.secondaryText),
         ),
         actions: [
@@ -1116,7 +1116,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
       }
       final synced = await _syncNow();
       await _loadSources();
-      if (synced && mounted) _message('تم حذف المصدر وتنظيف قنواته غير المدعومة');
+      if (synced && mounted) _message('تم حذف المصدر وحذف القنوات التي لم يعد لها أي مصدر نشط');
     } catch (e) {
       _message('تعذر حذف المصدر: $e', error: true);
     }
