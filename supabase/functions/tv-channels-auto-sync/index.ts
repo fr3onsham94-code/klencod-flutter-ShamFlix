@@ -75,12 +75,45 @@ function qualityLabel(name: string, url: string): string {
   return "غير محددة";
 }
 
+function canonicalChannelName(name: string): string {
+  let value = clean(name).normalize("NFKC");
+
+  // Strip common country/region suffixes (for example HD IL, FHD FR, QA)
+  // before stripping quality labels. Keep the channel brand and channel number.
+  const regionCodes = new Set([
+    "IL","FR","QA","TR","PL","HR","RS","PT","ES","IT","DE","UK","US","CA","AU",
+    "NL","BE","CH","AT","GR","CY","RO","BG","HU","CZ","SK","SI","BA","ME","MK",
+    "AL","XK","RU","UA","AZ","AM","GE","IN","PK","BD","ID","MY","SG","TH","VN",
+    "PH","JP","KR","CN","HK","TW","ZA","NG","GH","KE","TZ","EG","SA","AE","KW",
+    "BH","OM","JO","LB","SY","IQ","MA","DZ","TN","LY","SD","YE","PS"
+  ]);
+  for (let i = 0; i < 3; i++) {
+    const suffix = value.match(/(?:^|[\\s|_./-])([A-Z]{2})[)\\]]?$/i);
+    if (suffix && regionCodes.has(suffix[1].toUpperCase())) {
+      value = value.slice(0, suffix.index).trim().replace(/[([\\s|_./-]+$/, "");
+      continue;
+    }
+    const cleaned = baseChannelName(value);
+    if (cleaned === value) break;
+    value = cleaned;
+  }
+
+  // Normalize singular/plural spelling and Arabic transliteration only when
+  // "sport(s)" is immediately followed by a channel number. This deliberately
+  // leaves Sport TV, Sport Klub, and other distinct brands untouched.
+  let normalized = normalizeName(value);
+  normalized = normalized
+    .replace(/sports(?=\\d)/g, "sport")
+    .replace(/سبورت(?=\\d)/g, "sport");
+  return normalized;
+}
+
 function canonicalKey(_tvgId: string, name: string, _sourceId: string): string {
   const baseName = baseChannelName(name);
   const alias = arabicAlias(baseName);
-  // A channel is identified by its normalized display name, not by the source's
-  // tvg-id. This merges source variants and resolution variants into one entry.
-  return "name:" + normalizeName(alias || baseName);
+  // Channel identity ignores source, quality and common region suffixes, while
+  // preserving the actual channel brand and number.
+  return "name:" + canonicalChannelName(alias || baseName);
 }
 
 function websiteSourceConfig(sourceKey: string): { adapter: string; targetPackageId?: string } | null {
