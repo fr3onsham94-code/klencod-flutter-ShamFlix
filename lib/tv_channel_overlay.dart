@@ -79,8 +79,8 @@ class TvChannelOverlayLayer extends StatelessWidget {
     final height = _number(item['h'], .12).clamp(.02, 1.0).toDouble();
     final opacity = _number(item['opacity'], 1).clamp(0.0, 1.0).toDouble();
     final left = x * viewportWidth, top = y * viewportHeight;
-    final actualWidth = (width * viewportWidth).clamp(1.0, viewportWidth);
-    final actualHeight = (height * viewportHeight).clamp(1.0, viewportHeight);
+    final actualWidth = (width * viewportWidth).clamp(1.0, viewportWidth).toDouble();
+    final actualHeight = (height * viewportHeight).clamp(1.0, viewportHeight).toDouble();
     final child = item['type'] == 'image'
         ? Image.network(item['url']?.toString() ?? '', fit: BoxFit.contain,
             errorBuilder: (_, __, ___) => const SizedBox.shrink())
@@ -225,7 +225,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
                             ? Image.network(_items[i]['url'].toString(),fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image,color:Colors.white))
                             : FittedBox(fit:BoxFit.scaleDown,child:Text(_items[i]['text']?.toString()??'',
                               style:TextStyle(color:Color(int.tryParse(_items[i]['color']?.toString()??'')??0xFFFFFFFF),
-                                fontSize:(_n(_items[i]['fontSize'],24)*size.width/900).clamp(8.0,80.0),
+                                fontSize:(_n(_items[i]['fontSize'],24)*size.width/900).clamp(8.0,80.0).toDouble(),
                                 fontWeight:FontWeight.bold,shadows:const [Shadow(color:Colors.black,blurRadius:4)]))),
                         ),
                       ),
