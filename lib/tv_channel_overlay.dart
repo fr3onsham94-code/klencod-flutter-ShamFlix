@@ -102,7 +102,13 @@ class TvChannelOverlayService {
     final existing = await _client.from('tv_channel_overlay_drafts')
         .select('config').eq('channel_id', channelId).maybeSingle();
     final existingConfig = existing?['config'];
-    final videoPosition = existingConfig is Map ? existingConfig['video_position'] : null;
+    var videoPosition = existingConfig is Map ? existingConfig['video_position'] : null;
+    if (videoPosition is! Map) {
+      final published = await _client.from('tv_channel_overlays')
+          .select('config').eq('channel_id', channelId).maybeSingle();
+      final publishedConfig = published?['config'];
+      videoPosition = publishedConfig is Map ? publishedConfig['video_position'] : null;
+    }
     final config = <String, dynamic>{'version': 1, 'items': items};
     if (videoPosition is Map) config['video_position'] = Map<String, dynamic>.from(videoPosition);
     await _client.from('tv_channel_overlay_drafts').upsert({
