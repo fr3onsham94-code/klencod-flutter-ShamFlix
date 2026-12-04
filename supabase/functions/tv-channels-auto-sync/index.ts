@@ -1649,30 +1649,27 @@ async function scanSourceHealth(db: any, sourceId: string, offset = 0) {
     .select("id,name,is_active").eq("id",sourceId).maybeSingle();
   if (sourceError) throw sourceError;
   if (!source) throw new Error("Source not found");
-  const rows: any[] = [];
-  for (let offset=0; ; offset+=500) {
-    const { data, error } = await db.from("playback_servers")
-      .select("id,channel_id,server_name,stream_url,user_agent,referer,origin")
-      .eq("source_id",sourceId).eq("is_active",true)
-      .order("id").range(offset,offset+99);
-    if (error) throw error;
-    rows.push(...(data || []));
-    break;
-  }
-  const channelIds = [...new Set(rows.map(row=>String(row.channel_id)).filter(Boolean))];
-  const names = new Map<string,string>();
-  for (let i=0;i<channelIds.length;i+=500) {
-    const {data,error}=await db.from("channels").select("id,name").in("id",channelIds.slice(i,i+500));
+  const {data:allRows,error:rowsError}=await db.from("playback_servers")
+    .select("id,channel_id,server_name,stream_url,user_agent,referer,origin")
+    .eq("source_id",sourceId).eq("is_active",true).order("id").limit(3000);
+  if(rowsError) throw rowsError;
+  const rows=allRows||[];
+  const channelIds=[...new Set(rows.map((row:any)=>String(row.channel_id)).filter(Boolean))];
+  const pageChannelIds=channelIds.slice(offset,offset+10);
+  const pageRows=rows.filter((row:any)=>pageChannelIds.includes(String(row.channel_id)));
+  const names=new Map<string,string>();
+  for(let i=0;i<pageChannelIds.length;i+=500){
+    const {data,error}=await db.from("channels").select("id,name").in("id",pageChannelIds.slice(i,i+500));
     if(error) throw error;
     for(const channel of data||[]) names.set(String(channel.id),String(channel.name||"قناة"));
   }
-  const results: any[] = new Array(rows.length);
+  const results:any[]=new Array(pageRows.length);
   let cursor=0;
   const worker=async()=>{
     while(true){
       const index=cursor++;
-      if(index>=rows.length) return;
-      const row=rows[index];
+      if(index>=pageRows.length) return;
+      const row=pageRows[index];
       const headers:Record<string,string>={};
       if(row.user_agent) headers["User-Agent"]=String(row.user_agent);
       if(row.referer) headers["Referer"]=String(row.referer);
@@ -1682,22 +1679,17 @@ async function scanSourceHealth(db: any, sourceId: string, offset = 0) {
         server_name:row.server_name||"سيرفر",state:probe.state,reason:probe.reason};
     }
   };
-  await Promise.all(Array.from({length:Math.min(8,rows.length)},()=>worker()));
-  const {count,error:countError}=await db.from("playback_servers")
-    .select("id",{count:"exact",head:true}).eq("source_id",sourceId).eq("is_active",true);
-  if(countError) throw countError;
-  const allFailedIds=new Set<string>();
+  await Promise.all(Array.from({length:Math.min(8,pageRows.length)},()=>worker()));
   const byChannel=new Map<string,any[]>();
   for(const row of results){const key=String(row.channel_id||"");const group=byChannel.get(key)||[];group.push(row);byChannel.set(key,group);}
   const failedChannels:any[]=[];
   for(const group of byChannel.values()){
-    if(group.length && group.every(row=>row.state==="failed")){
-      failedChannels.push(...group);
-      for(const row of group) allFailedIds.add(String(row.server_id));
-    }
+    // A channel is failed only when every active link from this source failed.
+    if(group.length && group.every(row=>row.state==="failed")) failedChannels.push(...group);
   }
-  const nextOffset=offset+rows.length;
-  return {source_id:sourceId,source_name:source.name,checked:results.length,total:count||0,offset,next_offset:nextOffset<(count||0)?nextOffset:null,
+  const nextOffset=offset+pageChannelIds.length;
+  return {source_id:sourceId,source_name:source.name,checked:results.length,total_channels:channelIds.length,
+    offset,next_offset:nextOffset<channelIds.length?nextOffset:null,
     working:results.filter(row=>row.state==="working").length,
     failed_links:results.filter(row=>row.state==="failed").length,
     failed:failedChannels.length,unknown:results.filter(row=>row.state==="unknown").length,
