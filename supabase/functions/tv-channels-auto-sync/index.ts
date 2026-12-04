@@ -1597,19 +1597,96 @@ async function syncChannels(db: any, runId?: string) {
   };
 }
 
-async function healthCheck(db: any) {
-  const { count, error } = await db.from("playback_servers")
-    .select("id", { count: "exact", head: true })
-    .not("source_id","is",null);
-  if (error) throw error;
-  // Stream hosts originate in third-party playlists and are not safe to fetch from
-  // the Edge Function without DNS pinning and redirect validation. Keep their state
-  // unchanged until a safe external health-check mechanism is configured.
-  return {
-    checked: 0,
-    skipped: count || 0,
-    reason: "Server-side probing of untrusted stream hosts is disabled to prevent SSRF",
+async function probeStreamUrl(rawUrl: string, headers: Record<string,string>) {
+  let initial: URL;
+  try { initial = new URL(rawUrl); } catch { return { state:"failed", reason:"رابط غير صالح" }; }
+  if (initial.protocol !== "https:" || initial.username || initial.password) {
+    return { state:"unknown", reason:"يتطلب فحصاً آمناً لرابط HTTPS عام" };
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      let current = new URL(initial.toString());
+      let response: Response | null = null;
+      for (let hop = 0; hop <= 3; hop++) {
+        await validatePublicPlaylistUrl(current);
+        response = await fetch(current.toString(), {
+          method: "GET", redirect: "manual", signal: AbortSignal.timeout(6500),
+          headers: { "User-Agent":"ShamFlix-HealthCheck/1.0", "Range":"bytes=0-4095",
+            "Accept":"application/vnd.apple.mpegurl,application/dash+xml,video/*,*/*", ...headers },
+        });
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get("location");
+          if (!location || hop === 3) throw new Error("توجيه غير صالح");
+          current = new URL(location, current);
+          continue;
+        }
+        break;
+      }
+      if (!response) throw new Error("لم يصل رد من السيرفر");
+      if (response.status === 401 || response.status === 403) return { state:"failed", reason:"السيرفر رفض الوصول" };
+      if (response.status === 404 || response.status === 410) return { state:"failed", reason:"الرابط غير موجود أو محذوف" };
+      if (response.status >= 500) throw new Error("خطأ مؤقت من السيرفر " + response.status);
+      if (!response.ok && response.status !== 206) return { state:"failed", reason:"HTTP " + response.status };
+      const body = await response.text();
+      const path = current.pathname.toLowerCase();
+      if (path.endsWith(".m3u8") && !/^\s*#EXTM3U\b/m.test(body)) {
+        return { state:"failed", reason:"الرد ليس قائمة HLS صالحة" };
+      }
+      if (path.endsWith(".mpd") && !/<MPD\b/i.test(body)) {
+        return { state:"failed", reason:"الرد ليس ملف DASH صالحاً" };
+      }
+      return { state:"working", reason:"استجاب الرابط" };
+    } catch (error) {
+      if (attempt === 1) return { state:"failed", reason:error instanceof Error ? error.message.slice(0,160) : "تعذر الاتصال" };
+    }
+  }
+  return { state:"unknown", reason:"تعذر تحديد الحالة" };
+}
+
+async function scanSourceHealth(db: any, sourceId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(sourceId)) throw new Error("Invalid source id");
+  const { data: source, error: sourceError } = await db.from("tv_channel_sources")
+    .select("id,name,is_active").eq("id",sourceId).maybeSingle();
+  if (sourceError) throw sourceError;
+  if (!source) throw new Error("Source not found");
+  const rows: any[] = [];
+  for (let offset=0; ; offset+=500) {
+    const { data, error } = await db.from("playback_servers")
+      .select("id,channel_id,server_name,stream_url,user_agent,referer,origin")
+      .eq("source_id",sourceId).eq("is_active",true)
+      .order("id").range(offset,offset+499);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < 500) break;
+  }
+  const channelIds = [...new Set(rows.map(row=>String(row.channel_id)).filter(Boolean))];
+  const names = new Map<string,string>();
+  for (let i=0;i<channelIds.length;i+=500) {
+    const {data,error}=await db.from("channels").select("id,name").in("id",channelIds.slice(i,i+500));
+    if(error) throw error;
+    for(const channel of data||[]) names.set(String(channel.id),String(channel.name||"قناة"));
+  }
+  const results: any[] = new Array(rows.length);
+  let cursor=0;
+  const worker=async()=>{
+    while(true){
+      const index=cursor++;
+      if(index>=rows.length) return;
+      const row=rows[index];
+      const headers:Record<string,string>={};
+      if(row.user_agent) headers["User-Agent"]=String(row.user_agent);
+      if(row.referer) headers["Referer"]=String(row.referer);
+      if(row.origin) headers["Origin"]=String(row.origin);
+      const probe=await probeStreamUrl(String(row.stream_url||""),headers);
+      results[index]={server_id:row.id,channel_id:row.channel_id,channel_name:names.get(String(row.channel_id))||"قناة",
+        server_name:row.server_name||"سيرفر",state:probe.state,reason:probe.reason};
+    }
   };
+  await Promise.all(Array.from({length:Math.min(8,rows.length)},()=>worker()));
+  const failed=results.filter(row=>row.state==="failed");
+  return {source_id:sourceId,source_name:source.name,checked:results.length,
+    working:results.filter(row=>row.state==="working").length,failed:failed.length,
+    unknown:results.filter(row=>row.state==="unknown").length,failed_channels:failed};
 }
 
 Deno.serve(async (req: Request) => {
@@ -1629,7 +1706,19 @@ Deno.serve(async (req: Request) => {
   let body: Record<string,unknown> = {};
   try { body = await req.json(); } catch {}
   try {
-    if (body.mode === "health") return json({ ok: true, mode: "health", result: await healthCheck(db) });
+    if (body.mode === "scan-source-health") {
+      if (!adminAuthorized || typeof body.source_id !== "string") return json({error:"Admin authorization and source_id are required"},403);
+      return json({ok:true,mode:"scan-source-health",result:await scanSourceHealth(db,body.source_id)});
+    }
+    if (body.mode === "disable-failed-links") {
+      if (!adminAuthorized || !Array.isArray(body.server_ids) || body.server_ids.length>500) return json({error:"Admin authorization and up to 500 server_ids are required"},403);
+      const ids=body.server_ids.filter((id:any)=>typeof id==="string" && /^[0-9a-f-]{36}$/i.test(id));
+      if(ids.length!==body.server_ids.length) return json({error:"Invalid server id"},400);
+      const {error}=await db.from("playback_servers").update({is_active:false}).in("id",ids);
+      if(error) throw error;
+      return json({ok:true,mode:"disable-failed-links",disabled:ids.length});
+    }
+    if (body.mode === "health") return json({ ok: true, mode: "health", result: { checked:0, reason:"Use scan-source-health with a source_id" } });
     if (body.mode === "builtin-status") {
       if (!adminAuthorized) return json({ error: "Admin authorization required" }, 403);
       return json({ ok: true, mode: "builtin-status", enabled: await getBuiltinImportEnabled(db) });
