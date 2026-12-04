@@ -1649,11 +1649,17 @@ async function scanSourceHealth(db: any, sourceId: string, offset = 0) {
     .select("id,name,is_active").eq("id",sourceId).maybeSingle();
   if (sourceError) throw sourceError;
   if (!source) throw new Error("Source not found");
-  const {data:allRows,error:rowsError}=await db.from("playback_servers")
-    .select("id,channel_id,server_name,stream_url,user_agent,referer,origin")
-    .eq("source_id",sourceId).eq("is_active",true).order("id").limit(3000);
-  if(rowsError) throw rowsError;
-  const rows=allRows||[];
+  const rows:any[]=[];
+  for(let page=0;;page++){
+    const {data,error}=await db.from("playback_servers")
+      .select("id,channel_id,server_name,stream_url,user_agent,referer,origin")
+      .eq("source_id",sourceId).eq("is_active",true).order("id")
+      .range(page*1000,page*1000+999);
+    if(error) throw error;
+    rows.push(...(data||[]));
+    if(!data||data.length<1000) break;
+    if(rows.length>=10000) throw new Error("Source health scan limit exceeded");
+  }
   const channelIds=[...new Set(rows.map((row:any)=>String(row.channel_id)).filter(Boolean))];
   const pageChannelIds=channelIds.slice(offset,offset+10);
   const pageRows=rows.filter((row:any)=>pageChannelIds.includes(String(row.channel_id)));
@@ -1692,7 +1698,7 @@ async function scanSourceHealth(db: any, sourceId: string, offset = 0) {
     offset,next_offset:nextOffset<channelIds.length?nextOffset:null,
     working:results.filter(row=>row.state==="working").length,
     failed_links:results.filter(row=>row.state==="failed").length,
-    failed:failedChannels.length,unknown:results.filter(row=>row.state==="unknown").length,
+    failed:new Set(failedChannels.map(row=>String(row.channel_id))).size,unknown:results.filter(row=>row.state==="unknown").length,
     failed_channels:failedChannels};
 }
 
@@ -1715,7 +1721,7 @@ Deno.serve(async (req: Request) => {
   try {
     if (body.mode === "scan-source-health") {
       if (!adminAuthorized || typeof body.source_id !== "string") return json({error:"Admin authorization and source_id are required"},403);
-      return json({ok:true,mode:"scan-source-health",result:await scanSourceHealth(db,body.source_id,Number.isInteger(body.offset)&&Number(body.offset)>=0?Number(body.offset):0)});
+      return json({ok:true,mode:"scan-source-health",result:await scanSourceHealth(db,body.source_id,typeof body.offset==="number"&&Number.isInteger(body.offset)&&body.offset>=0?body.offset:0)});
     }
     if (body.mode === "disable-failed-links") {
       if (!adminAuthorized || typeof body.source_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.source_id) || !Array.isArray(body.server_ids) || body.server_ids.length>500) return json({error:"Admin authorization, source_id and up to 500 server_ids are required"},403);
