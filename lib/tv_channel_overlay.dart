@@ -278,66 +278,156 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: const Color(0xDD191919),
         title: Text('طبقات البث • ${widget.channelTitle}', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
-          IconButton(tooltip: _preview ? 'العودة للتحرير' : 'معاينة',
+          IconButton(
+            tooltip: _preview ? 'العودة للتحرير' : 'معاينة',
             onPressed: () => setState(() => _preview = !_preview),
-            icon: Icon(_preview ? Icons.edit : Icons.visibility)),
-          TextButton(onPressed: _saving || _loading ? null : _toggleChannelPublication,
-            child: Text(_channelIsPublished ? 'إخفاء عن العامة' : 'نشر القناة')),
-          TextButton(onPressed: _saving || _loading ? null : _saveDraft,
-            child: const Text('حفظ كمسودة')),
-          Padding(padding: const EdgeInsetsDirectional.only(end: 8),
-            child: ElevatedButton(onPressed: _saving || _loading ? null : _publish,
-              child: const Text('نشر التعديلات'))),
+            icon: Icon(_preview ? Icons.edit : Icons.visibility),
+          ),
+          TextButton(
+            onPressed: _saving || _loading ? null : _toggleChannelPublication,
+            child: Text(_channelIsPublished ? 'إخفاء عن العامة' : 'نشر القناة'),
+          ),
+          TextButton(
+            onPressed: _saving || _loading ? null : _saveDraft,
+            child: const Text('حفظ كمسودة'),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: ElevatedButton(
+              onPressed: _saving || _loading ? null : _publish,
+              child: const Text('نشر التعديلات'),
+            ),
+          ),
         ],
       ),
-      body: _loading ? const Center(child:CircularProgressIndicator()) : Column(children: [
-        Expanded(child: Center(child: AspectRatio(
-          aspectRatio: MediaQuery.of(context).orientation == Orientation.landscape ? 16/9 : 9/16,
-          child: LayoutBuilder(builder: (context, constraints) {
-            final size = Size(constraints.maxWidth, constraints.maxHeight);
-            return Container(color: Colors.transparent, child: Stack(fit:StackFit.expand, children: [
-              for (int i=0;i<_items.length;i++)
-                if (_items[i]['visible'] != false)
-                  Positioned(
-                    left:_n(_items[i]['x'],.5)*size.width, top:_n(_items[i]['y'],.1)*size.height,
-                    width:_n(_items[i]['w'],.18)*size.width, height:_n(_items[i]['h'],.12)*size.height,
-                    child: GestureDetector(
-                      onPanUpdate:_preview ? null : (details) { setState(() => _selected=i); _moveSelected(details,size); },
-                      onTap:_preview ? null : () => setState(() => _selected=i),
-                      child: Container(
-                        decoration:BoxDecoration(border: !_preview && _selected==i ? Border.all(color:const Color(0xFFD6AC55),width:2) : null),
-                        child:Opacity(opacity:_n(_items[i]['opacity'],1).clamp(0.0,1.0).toDouble(),
-                          child:_items[i]['type']=='image'
-                            ? Image.network(_items[i]['url'].toString(),fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image,color:Colors.white))
-                            : FittedBox(fit:BoxFit.scaleDown,child:Text(_items[i]['text']?.toString()??'',
-                              style:TextStyle(color:Color(int.tryParse(_items[i]['color']?.toString()??'')??0xFFFFFFFF),
-                                fontSize:(_n(_items[i]['fontSize'],24)*size.width/900).clamp(8.0,80.0).toDouble(),
-                                fontWeight:FontWeight.bold,shadows:const [Shadow(color:Colors.black,blurRadius:4)]))),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final size = Size(constraints.maxWidth, constraints.maxHeight);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (int i = 0; i < _items.length; i++)
+                      if (_items[i]['visible'] != false)
+                        Positioned(
+                          left: _n(_items[i]['x'], .5) * size.width,
+                          top: _n(_items[i]['y'], .1) * size.height,
+                          width: _n(_items[i]['w'], .18) * size.width,
+                          height: _n(_items[i]['h'], .12) * size.height,
+                          child: GestureDetector(
+                            onPanUpdate: _preview
+                                ? null
+                                : (details) {
+                                    setState(() => _selected = i);
+                                    _moveSelected(details, size);
+                                  },
+                            onTap: _preview ? null : () => setState(() => _selected = i),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                border: !_preview && _selected == i
+                                    ? Border.all(color: const Color(0xFFD6AC55), width: 2)
+                                    : null,
+                              ),
+                              child: Opacity(
+                                opacity: _n(_items[i]['opacity'], 1).clamp(0.0, 1.0).toDouble(),
+                                child: _items[i]['type'] == 'image'
+                                    ? Image.network(
+                                        _items[i]['url'].toString(),
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) =>
+                                            const Icon(Icons.broken_image, color: Colors.white),
+                                      )
+                                    : FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          _items[i]['text']?.toString() ?? '',
+                                          style: TextStyle(
+                                            color: Color(int.tryParse(_items[i]['color']?.toString() ?? '') ?? 0xFFFFFFFF),
+                                            fontSize: (_n(_items[i]['fontSize'], 24) * size.width / 900)
+                                                .clamp(8.0, 80.0).toDouble(),
+                                            fontWeight: FontWeight.bold,
+                                            shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    if (!_preview)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: SafeArea(
+                          top: false,
+                          child: Container(
+                            color: const Color(0xEE191919),
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    OutlinedButton.icon(
+                                      onPressed: _addText,
+                                      icon: const Icon(Icons.text_fields),
+                                      label: const Text('إضافة نص'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: _addImage,
+                                      icon: const Icon(Icons.add_photo_alternate),
+                                      label: const Text('إضافة صورة'),
+                                    ),
+                                    if (_selected >= 0 && _selected < _items.length)
+                                      OutlinedButton.icon(
+                                        onPressed: () {
+                                          setState(() {
+                                            _items.removeAt(_selected);
+                                            _selected = _items.isEmpty ? -1 : 0;
+                                          });
+                                          _syncPreview();
+                                        },
+                                        icon: const Icon(Icons.delete_outline),
+                                        label: const Text('حذف'),
+                                      ),
+                                  ],
+                                ),
+                                if (_selected >= 0 && _selected < _items.length)
+                                  _settingsPanel(_items[_selected]),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      const Positioned(
+                        bottom: 16,
+                        left: 0,
+                        right: 0,
+                        child: SafeArea(
+                          top: false,
+                          child: Center(
+                            child: Text(
+                              'معاينة الطبقات قبل النشر',
+                              style: TextStyle(color: Colors.white70, backgroundColor: Colors.black54),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-            ]));
-          }),
-        ))),
-        if (!_preview) ...[
-          Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),child:Wrap(
-            alignment:WrapAlignment.center,spacing:8,runSpacing:8,children:[
-              OutlinedButton.icon(onPressed:_addText,icon:const Icon(Icons.text_fields),label:const Text('إضافة نص')),
-              OutlinedButton.icon(onPressed:_addImage,icon:const Icon(Icons.add_photo_alternate),label:const Text('إضافة صورة')),
-              if (_selected>=0 && _selected<_items.length)
-                OutlinedButton.icon(onPressed:() { setState(() {
-                  _items.removeAt(_selected); _selected = _items.isEmpty ? -1 : 0;
-                }); _syncPreview(); },icon:const Icon(Icons.delete_outline),label:const Text('حذف')),
-            ],
-          )),
-          if (_selected>=0 && _selected<_items.length) _settingsPanel(_items[_selected]),
-        ] else const Padding(padding:EdgeInsets.all(12),child:Text('معاينة الطبقات قبل النشر',style:TextStyle(color:Colors.white70))),
-      ]),
+                  ],
+                );
+              },
+            ),
     );
   }
 
