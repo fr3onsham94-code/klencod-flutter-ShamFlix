@@ -955,13 +955,6 @@ async function mergeDuplicateImportedChannels(db: any, rows: any[]) {
       String(a.id).localeCompare(String(b.id))
     );
     const survivor = group[0];
-    const canonicalExternalKey = canonicalKey("", String(survivor.name_en || survivor.name || ""), "");
-    if (survivor.external_source_key !== canonicalExternalKey) {
-      const { error: survivorKeyError } = await db.from("channels")
-        .update({ external_source_key: canonicalExternalKey }).eq("id", survivor.id);
-      if (survivorKeyError) throw new Error("duplicate channel canonical key update: " + JSON.stringify(survivorKeyError));
-      survivor.external_source_key = canonicalExternalKey;
-    }
     const aliases = new Set<string>(Array.isArray(survivor.aliases) ? survivor.aliases.map(String) : []);
     for (const duplicate of group.slice(1)) {
       if (String(duplicate.id) === String(survivor.id)) continue;
@@ -1009,6 +1002,15 @@ async function mergeDuplicateImportedChannels(db: any, rows: any[]) {
       mergedChannels++;
     }
 
+    // All duplicate rows have released their legacy keys; now assign the
+    // canonical key to the surviving channel without violating the unique index.
+    const canonicalExternalKey = canonicalKey("", String(survivor.name_en || survivor.name || ""), "");
+    if (survivor.external_source_key !== canonicalExternalKey) {
+      const { error: survivorKeyError } = await db.from("channels")
+        .update({ external_source_key: canonicalExternalKey }).eq("id", survivor.id);
+      if (survivorKeyError) throw new Error("duplicate channel canonical key update: " + JSON.stringify(survivorKeyError));
+      survivor.external_source_key = canonicalExternalKey;
+    }
     const { error: aliasError } = await db.from("channels")
       .update({ aliases: [...aliases] }).eq("id", survivor.id);
     if (aliasError) throw new Error("merged channel aliases update: " + JSON.stringify(aliasError));
