@@ -73,11 +73,11 @@ class TvChannelOverlayLayer extends StatelessWidget {
   }
 
   Widget _buildItem(Map<String, dynamic> item, double viewportWidth, double viewportHeight) {
-    final x = _number(item['x'], .72).clamp(0.0, .98);
-    final y = _number(item['y'], .06).clamp(0.0, .98);
-    final width = _number(item['w'], .18).clamp(.02, 1.0);
-    final height = _number(item['h'], .12).clamp(.02, 1.0);
-    final opacity = _number(item['opacity'], 1).clamp(0.0, 1.0);
+    final x = _number(item['x'], .72).clamp(0.0, .98).toDouble();
+    final y = _number(item['y'], .06).clamp(0.0, .98).toDouble();
+    final width = _number(item['w'], .18).clamp(.02, 1.0).toDouble();
+    final height = _number(item['h'], .12).clamp(.02, 1.0).toDouble();
+    final opacity = _number(item['opacity'], 1).clamp(0.0, 1.0).toDouble();
     final left = x * viewportWidth, top = y * viewportHeight;
     final actualWidth = (width * viewportWidth).clamp(1.0, viewportWidth);
     final actualHeight = (height * viewportHeight).clamp(1.0, viewportHeight);
@@ -90,7 +90,7 @@ class TvChannelOverlayLayer extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Color(int.tryParse(item['color']?.toString() ?? '') ?? 0xFFFFFFFF),
-                fontSize: (_number(item['fontSize'], 24) * viewportWidth / 900).clamp(8.0, 80.0),
+                fontSize: (_number(item['fontSize'], 24) * viewportWidth / 900).clamp(8.0, 80.0).toDouble(),
                 fontWeight: FontWeight.bold,
                 shadows: const [Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(1, 1))],
               ),
@@ -220,7 +220,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
                       onTap:_preview ? null : () => setState(() => _selected=i),
                       child: Container(
                         decoration:BoxDecoration(border: !_preview && _selected==i ? Border.all(color:const Color(0xFFD6AC55),width:2) : null),
-                        child:Opacity(opacity:_n(_items[i]['opacity'],1).clamp(0.0,1.0),
+                        child:Opacity(opacity:_n(_items[i]['opacity'],1).clamp(0.0,1.0).toDouble(),
                           child:_items[i]['type']=='image'
                             ? Image.network(_items[i]['url'].toString(),fit:BoxFit.contain,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image,color:Colors.white))
                             : FittedBox(fit:BoxFit.scaleDown,child:Text(_items[i]['text']?.toString()??'',
@@ -273,7 +273,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
   Widget _slider(String label,double value,double min,double max,ValueChanged<double> onChanged) {
     return Row(children:[
       SizedBox(width:68,child:Text(label,style:const TextStyle(color:Colors.white70,fontSize:12))),
-      Expanded(child:Slider(value:value.clamp(min,max),min:min,max:max,onChanged:onChanged,activeColor:const Color(0xFFD6AC55))),
+      Expanded(child:Slider(value:value.clamp(min,max).toDouble(),min:min,max:max,onChanged:onChanged,activeColor:const Color(0xFFD6AC55))),
       SizedBox(width:42,child:Text(value <= 1 ? '${(value*100).round()}%' : value.round().toString(),textAlign:TextAlign.end,style:const TextStyle(color:Colors.white54,fontSize:11))),
     ]);
   }
