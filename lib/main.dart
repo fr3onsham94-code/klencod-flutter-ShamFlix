@@ -26,6 +26,7 @@ import 'admin_page.dart';
 import 'shamflix_cloud_service.dart';
 import 'shamflix_presence_service.dart';
 import 'stream_source_detector.dart';
+import 'tv_channel_overlay.dart';
 
 final GlobalKey<ScaffoldMessengerState> messengerKey =
     GlobalKey<ScaffoldMessengerState>();
@@ -4537,10 +4538,12 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   Future<void> _loadChannels() async {
     final allChannelRows = <Map<String, dynamic>>[];
     for (var offset = 0;; offset += 500) {
-      final page = await AuthService.client.from('channels')
-          .select().eq('is_published', true)
-          .order('name').order('id')
-          .range(offset, offset + 499);
+      final page = AuthService.isAdmin
+          ? await AuthService.client.from('channels').select()
+              .order('name').order('id').range(offset, offset + 499)
+          : await AuthService.client.from('channels').select()
+              .eq('is_published', true).order('name').order('id')
+              .range(offset, offset + 499);
       allChannelRows.addAll(
         page.map((row) => Map<String, dynamic>.from(row)),
       );
@@ -4568,10 +4571,11 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
       channels = [];
       return;
     }
-    final rows = await AuthService.client.from('channels')
-        .select().inFilter('id', ids)
-        .eq('is_published', true)
-        .order('name');
+    final rows = AuthService.isAdmin
+        ? await AuthService.client.from('channels').select()
+            .inFilter('id', ids).order('name')
+        : await AuthService.client.from('channels').select()
+            .inFilter('id', ids).eq('is_published', true).order('name');
     channels = rows.map((row) => Map<String, dynamic>.from(row)).toList();
   }
 
@@ -4754,6 +4758,8 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
             title: valueOf(channel['name'], appText('قناة', 'Channel', 'Kanal')),
             servers: servers,
             progressKey: 'channel-$id',
+            contentType: 'channel',
+            contentId: id,
             channelQueue: List<Map<String, dynamic>>.from(channels),
             channelIndex: channels.indexWhere(
               (item) => valueOf(item['id']) == id,
@@ -5130,6 +5136,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   late List<Map<String, dynamic>> _runtimeServers;
   late int _currentChannelIndex;
   String _currentChannelTitle = '';
+  String _currentChannelId = '';
+  List<Map<String, dynamic>> _channelOverlayItems = [];
   bool _channelListVisible = false;
   double _channelListWidth = 300;
   double _channelListHeightFactor = 0.88;
@@ -5160,6 +5168,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     _runtimeServers = widget.servers.map((server) => Map<String, dynamic>.from(server)).toList();
     _currentChannelIndex = widget.channelIndex;
     _currentChannelTitle = widget.title;
+    _currentChannelId = widget.contentType == 'channel' ? widget.contentId : '';
     currentServerIndex = _runtimeServers.isEmpty
         ? 0
         : widget.initialServerIndex.clamp(0, _runtimeServers.length - 1).toInt();
@@ -5180,7 +5189,38 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     _tracksSubscription = player.stream.tracks.listen(_handleDashTracks);
     unawaited(_loadPlaybackWelcome());
     unawaited(_loadChannelListSettings());
+    if (widget.contentType == 'channel') unawaited(_loadCurrentChannelOverlay());
     _open();
+  }
+
+
+  Future<void> _loadCurrentChannelOverlay() async {
+    final channelId = _currentChannelId;
+    if (channelId.isEmpty) return;
+    final items = await TvChannelOverlayService.load(channelId);
+    if (!mounted || channelId != _currentChannelId) return;
+    setState(() => _channelOverlayItems = items);
+  }
+
+  Future<void> _editCurrentChannelOverlay() async {
+    if (!AuthService.isAdmin || _currentChannelId.isEmpty) return;
+    final saved = await Navigator.of(context).push<bool>(
+      PageRouteBuilder<bool>(
+        opaque: false,
+        barrierColor: Colors.transparent,
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (_, __, ___) => TvChannelOverlayEditorPage(
+          channelId: _currentChannelId,
+          channelTitle: _currentChannelTitle,
+          channelIsPublished: _currentChannelIndex >= 0 &&
+              _currentChannelIndex < widget.channelQueue.length &&
+              widget.channelQueue[_currentChannelIndex]['is_published'] == true,
+          onChannelPublicationChanged: () => channelRefreshNotifier.value++,
+        ),
+      ),
+    );
+    if (saved == true) await _loadCurrentChannelOverlay();
   }
 
   Future<void> _loadChannelListSettings() async {
@@ -5793,6 +5833,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       }
       currentServerIndex = selectedIndex;
       _currentChannelIndex = index;
+      _currentChannelId = id;
+      _channelOverlayItems = [];
       _currentChannelTitle = valueOf(
         channel['name'],
         appText('قناة', 'Channel', 'Kanal'),
@@ -5812,6 +5854,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       ).timeout(const Duration(seconds: 25));
       if (!mounted) return;
       await _savePreferredServer();
+      unawaited(_loadCurrentChannelOverlay());
       setState(() {
         opening = false;
         error = null;
@@ -5891,6 +5934,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         );
         if (currentServerIndex < 0) currentServerIndex = 0;
         _currentChannelIndex = nextIndex;
+        _currentChannelId = id;
+        _channelOverlayItems = [];
         _currentChannelTitle = valueOf(
           channel['name'],
           appText('قناة', 'Channel', 'Kanal'),
@@ -5914,6 +5959,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         ).timeout(const Duration(seconds: 20));
         if (!mounted) return false;
         await _savePreferredServer();
+        unawaited(_loadCurrentChannelOverlay());
         setState(() {
           opening = false;
           error = null;
@@ -6680,6 +6726,21 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
                         fit: _currentVideoFit,
                         controls: NoVideoControls,
                       ),
+                    if (!opening && widget.contentType == 'channel')
+                      ValueListenableBuilder<Map<String, dynamic>?>(
+                        valueListenable: TvChannelOverlayService.editorPreview,
+                        builder: (context, preview, _) {
+                          final isOwnDraft = AuthService.isAdmin && preview != null &&
+                              preview['channel_id'] == _currentChannelId && preview['items'] is List;
+                          final visibleItems = isOwnDraft
+                              ? (preview!['items'] as List).whereType<Map>()
+                                  .map((item) => Map<String, dynamic>.from(item)).toList()
+                              : _channelOverlayItems;
+                          return visibleItems.isEmpty
+                              ? const SizedBox.shrink()
+                              : Positioned.fill(child: TvChannelOverlayLayer(items: visibleItems));
+                        },
+                      ),
                     if (opening)
                       Center(child: CircularProgressIndicator(color: gold)),
                     if (controlsLocked)
@@ -6762,6 +6823,12 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
                                             ],
                                           ),
                                         ),
+                                        if (widget.contentType == 'channel' && AuthService.isAdmin)
+                                          IconButton(
+                                            tooltip: 'تعديل طبقات البث لهذه القناة',
+                                            onPressed: _editCurrentChannelOverlay,
+                                            icon: Icon(Icons.layers_rounded, color: gold, size: 22),
+                                          ),
                                         if (widget.channelQueue.isNotEmpty)
                                           Padding(
                                             padding: const EdgeInsets.only(right: 6),
