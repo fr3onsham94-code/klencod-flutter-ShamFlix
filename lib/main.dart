@@ -4558,9 +4558,10 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
     for (var offset = 0;; offset += 500) {
       final page = await AuthService.client
           .from('content_package_items')
-          .select('content_id')
+          .select('id,content_id,sort_order')
           .eq('content_type', 'channel')
           .eq('package_id', selectedPackageId!)
+          .order('sort_order')
           .order('id')
           .range(offset, offset + 499);
       links.addAll(page.map((row) => Map<String, dynamic>.from(row)));
@@ -4573,10 +4574,17 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
     }
     final rows = AuthService.isAdmin
         ? await AuthService.client.from('channels').select()
-            .inFilter('id', ids).order('name')
+            .inFilter('id', ids)
         : await AuthService.client.from('channels').select()
-            .inFilter('id', ids).eq('is_published', true).order('name');
-    channels = rows.map((row) => Map<String, dynamic>.from(row)).toList();
+            .inFilter('id', ids).eq('is_published', true);
+    final byId = <String, Map<String, dynamic>>{
+      for (final row in rows)
+        row['id'].toString(): Map<String, dynamic>.from(row),
+    };
+    channels = links
+        .map((link) => byId[link['content_id'].toString()])
+        .whereType<Map<String, dynamic>>()
+        .toList();
   }
 
   List<Map<String, dynamic>> get _filteredChannels {
@@ -4595,6 +4603,119 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
       error = e.toString();
     }
     if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> _showChannelReorderDialog() async {
+    final packageId = selectedPackageId;
+    if (!AuthService.isAdmin || packageId == null) return;
+    final links = <Map<String, dynamic>>[];
+    for (var offset = 0;; offset += 500) {
+      final page = await AuthService.client
+          .from('content_package_items')
+          .select('id,content_id,sort_order')
+          .eq('content_type', 'channel')
+          .eq('package_id', packageId)
+          .order('sort_order')
+          .order('id')
+          .range(offset, offset + 499);
+      links.addAll(page.map((row) => Map<String, dynamic>.from(row)));
+      if (page.length < 500) break;
+    }
+    final channelById = <String, Map<String, dynamic>>{
+      for (final channel in allChannels)
+        channel['id'].toString(): channel,
+    };
+    final ordered = <Map<String, dynamic>>[];
+    for (final link in links) {
+      final channel = channelById[link['content_id'].toString()];
+      if (channel != null) ordered.add({...channel, '_packageItemId': link['id'].toString()});
+    }
+    if (!mounted) return;
+    var saving = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: livePanel,
+          title: Text(appText('ترتيب قنوات الباقة', 'Reorder package channels', 'Paket kanallarını sırala'),
+              style: TextStyle(color: liveText, fontWeight: FontWeight.bold)),
+          content: SizedBox(
+            width: double.maxFinite,
+            height: MediaQuery.of(dialogContext).size.height * 0.62,
+            child: ordered.isEmpty
+                ? Center(child: Text(appText('لا توجد قنوات لترتيبها', 'No channels to reorder', 'Sıralanacak kanal yok'),
+                    style: TextStyle(color: liveSecondaryText)))
+                : ReorderableListView.builder(
+                    buildDefaultDragHandles: false,
+                    itemCount: ordered.length,
+                    onReorder: (oldIndex, newIndex) {
+                      if (saving) return;
+                      setDialogState(() {
+                        if (newIndex > oldIndex) newIndex--;
+                        final item = ordered.removeAt(oldIndex);
+                        ordered.insert(newIndex, item);
+                      });
+                    },
+                    itemBuilder: (context, index) {
+                      final channel = ordered[index];
+                      final logo = valueOf(channel['logo_url']);
+                      return ListTile(
+                        key: ValueKey(channel['_packageItemId']),
+                        leading: CircleAvatar(
+                          backgroundColor: liveBackground,
+                          backgroundImage: logo.isEmpty ? null : NetworkImage(logo),
+                          child: logo.isEmpty ? Icon(Icons.live_tv, color: livePrimary, size: 18) : null,
+                        ),
+                        title: Text(valueOf(channel['name'], appText('قناة', 'Channel', 'Kanal')),
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: liveText, fontSize: 13)),
+                        trailing: ReorderableDragStartListener(
+                          index: index,
+                          child: Icon(Icons.drag_handle, color: liveSecondaryText),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: Text(appText('إلغاء', 'Cancel', 'İptal')),
+            ),
+            FilledButton.icon(
+              onPressed: saving || ordered.isEmpty ? null : () async {
+                setDialogState(() => saving = true);
+                try {
+                  for (var i = 0; i < ordered.length; i++) {
+                    await AuthService.client.from('content_package_items')
+                        .update({'sort_order': i})
+                        .eq('id', ordered[i]['_packageItemId'])
+                        .eq('package_id', packageId);
+                  }
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  await _loadChannels();
+                  if (mounted) {
+                    setState(() {});
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(appText('تم حفظ ترتيب القنوات', 'Channel order saved', 'Kanal sıralaması kaydedildi'))),
+                    );
+                  }
+                } catch (e) {
+                  setDialogState(() => saving = false);
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('تعذر حفظ الترتيب: $e')),
+                  );
+                }
+              },
+              icon: saving
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.save),
+              label: Text(appText('حفظ الترتيب', 'Save order', 'Sıralamayı kaydet')),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<String> _resolveAloulaLiveUrl(Map<String, dynamic> channel) async {
@@ -4965,15 +5086,27 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                               if (selectedPackageId != null)
                                 Padding(
                                   padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-                                  child: Align(
-                                    alignment: Alignment.centerRight,
-                                    child: Text(
-                                      packages.firstWhere((p) => p['id'].toString() == selectedPackageId,
-                                        orElse: () => <String, dynamic>{'name': ''})['name']?.toString().replaceAll(RegExp(r'قنوات\s*تلقائية\s*[-:|]?\s*', caseSensitive: false), '').trim() ?? '',
-                                      style: TextStyle(color: liveText, fontSize: 14, fontWeight: FontWeight.bold),
-                                    ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          packages.firstWhere((p) => p['id'].toString() == selectedPackageId,
+                                            orElse: () => <String, dynamic>{'name': ''})['name']?.toString().replaceAll(RegExp(r'قنوات\\s*تلقائية\\s*[-:|]?\\s*', caseSensitive: false), '').trim() ?? '',
+                                          textAlign: TextAlign.right,
+                                          style: TextStyle(color: liveText, fontSize: 14, fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                      if (AuthService.isAdmin)
+                                        IconButton(
+                                          tooltip: appText('ترتيب المحتوى', 'Reorder channels', 'Kanalları sırala'),
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: _showChannelReorderDialog,
+                                          icon: Icon(Icons.swap_vert, color: livePrimary),
+                                        ),
+                                    ],
                                   ),
                                 ),
+                              
                               Expanded(
                                 child: loading
                                     ? Center(child: CircularProgressIndicator(color: livePrimary))
