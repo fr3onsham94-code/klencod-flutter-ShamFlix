@@ -35,6 +35,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
   bool _builtinBusy = false;
   bool _builtinImportEnabled = true;
   bool _builtinControlAvailable = false;
+  final Set<String> _healthScanningIds = <String>{};
   bool _showBuiltinSources = false;
   int _selectedTab = 0;
   String? _error;
@@ -1162,6 +1163,100 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
     }
   }
 
+  Future<void> _scanSourceHealth(Map<String, dynamic> source) async {
+    final sourceId = source['id']?.toString() ?? '';
+    if (sourceId.isEmpty || _healthScanningIds.contains(sourceId)) return;
+    setState(() => _healthScanningIds.add(sourceId));
+    try {
+      final accessToken = AuthService.client.auth.currentSession?.accessToken;
+      final response = await AuthService.client.functions.invoke(
+        'tv-channels-auto-sync',
+        headers: {if (accessToken != null) 'Authorization': 'Bearer $accessToken'},
+        body: {'mode': 'scan-source-health', 'source_id': sourceId},
+      );
+      final data = response.data;
+      if (response.status < 200 || response.status >= 300 ||
+          data is! Map || data['ok'] != true || data['result'] is! Map) {
+        throw StateError(data is Map ? (data['error']?.toString() ?? 'تعذر فحص المصدر') : 'تعذر الاتصال بخدمة الفحص');
+      }
+      final result = Map<String, dynamic>.from(data['result'] as Map);
+      final failed = (result['failed_channels'] as List? ?? [])
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppTheme.panel,
+          title: Text('نتيجة فحص ${source['name']}', style: TextStyle(color: AppTheme.primary)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('تم فحص ${result['checked'] ?? 0} رابط • يعمل: ${result['working'] ?? 0} • لا يعمل: ${result['failed'] ?? 0} • غير محسوم: ${result['unknown'] ?? 0}',
+                  style: TextStyle(color: AppTheme.text, fontSize: 12)),
+                const SizedBox(height: 10),
+                if (failed.isEmpty)
+                  Padding(padding: const EdgeInsets.all(18), child: Text('ما ظهر أي رابط فاشل بشكل مؤكد.', style: TextStyle(color: AppTheme.secondaryText)))
+                else
+                  Flexible(child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: failed.length,
+                    separatorBuilder: (_, __) => const Divider(color: Colors.white12),
+                    itemBuilder: (context, index) {
+                      final row = failed[index];
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.error_outline, color: Colors.redAccent),
+                        title: Text(row['channel_name']?.toString() ?? 'قناة', style: TextStyle(color: AppTheme.text, fontWeight: FontWeight.bold)),
+                        subtitle: Text('${row['server_name'] ?? 'سيرفر'} • ${row['reason'] ?? 'فشل الاتصال'}',
+                          style: TextStyle(color: AppTheme.secondaryText, fontSize: 11)),
+                      );
+                    },
+                  )),
+                const SizedBox(height: 8),
+                Text('الفحص يختبر استجابة الرابط فقط؛ وقد يحتاج بعض البث إلى تطبيق المشغل أو صلاحيات إضافية. لم يتم تعطيل أي رابط تلقائياً.',
+                  style: TextStyle(color: AppTheme.secondaryText, fontSize: 10, height: 1.4)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إغلاق')),
+            if (failed.isNotEmpty)
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Colors.red.shade800),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('استبعاد الروابط الفاشلة'),
+              ),
+          ],
+        ),
+      ).then((choice) async {
+        if (choice != true || failed.isEmpty || !mounted) return;
+        final ids = failed.map((row) => row['server_id']?.toString() ?? '').where((id) => id.isNotEmpty).toList();
+        for (var i = 0; i < ids.length; i += 500) {
+          final accessToken = AuthService.client.auth.currentSession?.accessToken;
+          final update = await AuthService.client.functions.invoke(
+            'tv-channels-auto-sync',
+            headers: {if (accessToken != null) 'Authorization': 'Bearer $accessToken'},
+            body: {'mode': 'disable-failed-links', 'server_ids': ids.skip(i).take(500).toList()},
+          );
+          final updateData = update.data;
+          if (update.status < 200 || update.status >= 300 || updateData is! Map || updateData['ok'] != true) {
+            throw StateError(updateData is Map ? (updateData['error']?.toString() ?? 'تعذر استبعاد الروابط') : 'تعذر استبعاد الروابط');
+          }
+        }
+        if (mounted) _message('تم استبعاد ${ids.length} رابط فاشل من هذا المصدر');
+      });
+    } catch (e) {
+      if (mounted) _message('تعذر فحص المصدر: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _healthScanningIds.remove(sourceId));
+    }
+  }
+
   Widget _sourceCard(Map<String, dynamic> source, Color textColor, Color muted) {
     final active = source['is_active'] == true;
     final sourceType = source['source_type']?.toString() ?? 'm3u_url';
@@ -1192,6 +1287,14 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
               child: Row(
                 children: [
                   Expanded(child: Text(_lastStatus(source), style: TextStyle(color: _lastStatusColor(source, muted), fontSize: 11))),
+                  IconButton(
+                    tooltip: 'فحص القنوات التي لا تعمل',
+                    onPressed: _healthScanningIds.contains(source['id']?.toString())
+                        ? null : () => _scanSourceHealth(source),
+                    icon: _healthScanningIds.contains(source['id']?.toString())
+                        ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primary))
+                        : Icon(Icons.health_and_safety_outlined, color: AppTheme.primary),
+                  ),
                   if (isWebsite && AuthService.isOwner)
                     IconButton(
                       tooltip: 'تسجيل الدخول واستيراد القنوات',
