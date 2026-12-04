@@ -5091,7 +5091,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
                                       Expanded(
                                         child: Text(
                                           packages.firstWhere((p) => p['id'].toString() == selectedPackageId,
-                                            orElse: () => <String, dynamic>{'name': ''})['name']?.toString().replaceAll(RegExp(r'قنوات\s*تلقائية\\s*[-:|]?\\s*', caseSensitive: false), '').trim() ?? '',
+                                            orElse: () => <String, dynamic>{'name': ''})['name']?.toString().replaceAll(RegExp(r'قنوات\s*تلقائية\s*[-:|]?\s*', caseSensitive: false), '').trim() ?? '',
                                           textAlign: TextAlign.right,
                                           style: TextStyle(color: liveText, fontSize: 14, fontWeight: FontWeight.bold),
                                         ),
