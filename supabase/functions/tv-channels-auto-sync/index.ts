@@ -1394,10 +1394,23 @@ async function syncChannels(db: any, runId?: string) {
     if (!data || data.length < 1000) break;
   }
   const channelIds = new Map(syncedChannels.map((x:any)=>[x.external_source_key,x.id]));
+  // Owner-excluded broken links stay excluded even when the next source sync sees them again.
+  const ignoredSourceKeys = new Set<string>();
+  const syncSourceIds = [...activeSourceIds];
+  for(let offset=0;syncSourceIds.length;offset+=500){
+    const {data,error}=await db.from("playback_servers").select("source_key")
+      .in("source_id",syncSourceIds).eq("source_failures",999)
+      .order("source_key").range(offset,offset+499);
+    if(error) throw new Error("ignored source links lookup: "+JSON.stringify(error));
+    for(const row of data||[]) if(row.source_key) ignoredSourceKeys.add(String(row.source_key));
+    if(!data||data.length<500) break;
+  }
   const serverRows = streamRows.map((row:any) => {
     const channelId = channelIds.get(row.channel_key);
     const { channel_key, ...server } = row;
-    return { ...server, channel_id: channelId };
+    const ignored = ignoredSourceKeys.has(String(server.source_key));
+    return { ...server, channel_id: channelId,
+      ...(ignored ? {is_active:false,source_failures:999} : {}) };
   }).filter((row:any)=>row.channel_id);
 
   // Upsert only URLs observed in successfully parsed sources. source_seen_at is refreshed
@@ -1741,7 +1754,7 @@ Deno.serve(async (req: Request) => {
       const playbackSourceId=parts.length===4&&parts[0]==="website"
         ? "website:"+parts[1]+":"+parts[3]
         : sourceKey || (String(source.source_type||"m3u_url")==="xtream"?"xtream:":"custom:")+String(source.id);
-      const {error}=await db.from("playback_servers").update({is_active:false}).eq("source_id",playbackSourceId).in("id",ids);
+      const {error}=await db.from("playback_servers").update({is_active:false,source_failures:999}).eq("source_id",playbackSourceId).in("id",ids);
       if(error) throw error;
       return json({ok:true,mode:"disable-failed-links",disabled:ids.length});
     }
