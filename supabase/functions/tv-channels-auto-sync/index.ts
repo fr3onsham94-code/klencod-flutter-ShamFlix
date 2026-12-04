@@ -1646,14 +1646,19 @@ async function probeStreamUrl(rawUrl: string, headers: Record<string,string>) {
 async function scanSourceHealth(db: any, sourceId: string, offset = 0) {
   if (!/^[0-9a-f-]{36}$/i.test(sourceId)) throw new Error("Invalid source id");
   const { data: source, error: sourceError } = await db.from("tv_channel_sources")
-    .select("id,name,is_active").eq("id",sourceId).maybeSingle();
+    .select("id,name,is_active,source_key,source_type").eq("id",sourceId).maybeSingle();
   if (sourceError) throw sourceError;
   if (!source) throw new Error("Source not found");
+  const sourceKey=String(source.source_key||"");
+  const sourceParts=sourceKey.split(":");
+  const playbackSourceId=sourceParts.length===4&&sourceParts[0]==="website"
+    ? "website:"+sourceParts[1]+":"+sourceParts[3]
+    : sourceKey || (String(source.source_type||"m3u_url")==="xtream"?"xtream:":"custom:")+String(source.id);
   const rows:any[]=[];
   for(let page=0;;page++){
     const {data,error}=await db.from("playback_servers")
       .select("id,channel_id,server_name,stream_url,user_agent,referer,origin")
-      .eq("source_id",sourceId).eq("is_active",true).order("id")
+      .eq("source_id",playbackSourceId).eq("is_active",true).order("id")
       .range(page*1000,page*1000+999);
     if(error) throw error;
     rows.push(...(data||[]));
@@ -1727,7 +1732,16 @@ Deno.serve(async (req: Request) => {
       if (!adminAuthorized || typeof body.source_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.source_id) || !Array.isArray(body.server_ids) || body.server_ids.length>500) return json({error:"Admin authorization, source_id and up to 500 server_ids are required"},403);
       const ids=body.server_ids.filter((id:any)=>typeof id==="string" && /^[0-9a-f-]{36}$/i.test(id));
       if(ids.length!==body.server_ids.length) return json({error:"Invalid server id"},400);
-      const {error}=await db.from("playback_servers").update({is_active:false}).eq("source_id",body.source_id).in("id",ids);
+      const {data:source,error:sourceError}=await db.from("tv_channel_sources")
+        .select("id,source_key,source_type").eq("id",body.source_id).maybeSingle();
+      if(sourceError) throw sourceError;
+      if(!source) return json({error:"Source not found"},404);
+      const sourceKey=String(source.source_key||"");
+      const parts=sourceKey.split(":");
+      const playbackSourceId=parts.length===4&&parts[0]==="website"
+        ? "website:"+parts[1]+":"+parts[3]
+        : sourceKey || (String(source.source_type||"m3u_url")==="xtream"?"xtream:":"custom:")+String(source.id);
+      const {error}=await db.from("playback_servers").update({is_active:false}).eq("source_id",playbackSourceId).in("id",ids);
       if(error) throw error;
       return json({ok:true,mode:"disable-failed-links",disabled:ids.length});
     }
