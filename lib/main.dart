@@ -6855,7 +6855,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     );
   }
 
-remove rotate handler  void _toggleControlsLock() {
+void _toggleControlsLock() {
     controlsTimer?.cancel();
     setState(() {
       controlsLocked = !controlsLocked;
