@@ -1241,7 +1241,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
           final update = await AuthService.client.functions.invoke(
             'tv-channels-auto-sync',
             headers: {if (accessToken != null) 'Authorization': 'Bearer $accessToken'},
-            body: {'mode': 'disable-failed-links', 'server_ids': ids.skip(i).take(500).toList()},
+            body: {'mode': 'disable-failed-links', 'source_id': sourceId, 'server_ids': ids.skip(i).take(500).toList()},
           );
           final updateData = update.data;
           if (update.status < 200 || update.status >= 300 || updateData is! Map || updateData['ok'] != true) {
