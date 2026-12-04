@@ -125,7 +125,7 @@ function canonicalKey(_tvgId: string, name: string, _sourceId: string): string {
 function websiteSourceConfig(sourceKey: string): { adapter: string; targetPackageId?: string } | null {
   const parts = sourceKey.split(":");
   if (parts.length !== 4 || parts[0] !== "website") return null;
-  const adapter = ["aloula", "gist", "rimu", "teleonline"].includes(parts[1]) ? parts[1] : "auto";
+  const adapter = ["aloula", "gist", "rimu", "teleonline", "nexus", "iptvorg"].includes(parts[1]) ? parts[1] : "auto";
   const targetPackageId = parts[2] && parts[2] !== "auto" ? parts[2] : undefined;
   return { adapter, targetPackageId };
 }
@@ -556,6 +556,90 @@ async function fetchTeleonlineJson(source: PlaylistSource) {
   return entries;
 }
 
+
+async function fetchNexusJson(source: PlaylistSource) {
+  const base = new URL(source.url);
+  const countryCodes = ["ae","bh","dz","eg","iq","jo","kw","lb","ly","ma","om","ps","qa","sa","sd","sy","tn","tr","ye","so","km","dj","mr"];
+  const entries: ReturnType<typeof parseM3u> = [];
+  let position = 0;
+  for (let i = 0; i < countryCodes.length; i += 4) {
+    const batch = countryCodes.slice(i, i + 4);
+    const documents = await Promise.all(batch.map(async code => {
+      const shard = new URL("/api/v1/by-country/" + code + ".json", base);
+      try {
+        const data = await fetchJsonDocument(shard.toString(), source.id + ":" + code);
+        return Array.isArray(data) ? data : [];
+      } catch { return []; }
+    }));
+    for (let j = 0; j < documents.length; j++) {
+      const countryCode = batch[j].toUpperCase();
+      for (const channel of documents[j]) {
+        const streams = Array.isArray(channel?.streams) ? channel.streams : [];
+        for (const stream of streams) {
+          const health = clean(stream?.health?.status || stream?.status || "").toLowerCase();
+          if (health && !["online","working","healthy"].includes(health)) continue;
+          const entry = makeJsonEntry(source, {
+            name: channel?.name || channel?.title,
+            url: stream?.url || stream?.stream_url,
+            logo: channel?.logo,
+            id: channel?.id,
+            country: channel?.country || countryCode,
+            group: Array.isArray(channel?.categories) ? channel.categories.join(" ") : channel?.category,
+            language: Array.isArray(channel?.languages) ? channel.languages.join(" ") : channel?.language,
+          }, position++, countryCode);
+          if (entry) entries.push(entry);
+          if (entries.length >= MAX_ENTRIES_PER_SOURCE) break;
+        }
+        if (entries.length >= MAX_ENTRIES_PER_SOURCE) break;
+      }
+      if (entries.length >= MAX_ENTRIES_PER_SOURCE) break;
+    }
+    if (entries.length >= MAX_ENTRIES_PER_SOURCE) break;
+  }
+  if (!entries.length) throw new Error(source.id + " returned no usable streams from Arabic/Turkish country shards");
+  return entries;
+}
+
+async function fetchIptvOrgJson(source: PlaylistSource) {
+  const streamsUrl = new URL(source.url);
+  const channelsUrl = new URL("channels.json", streamsUrl);
+  const [channelsData, streamsData] = await Promise.all([
+    fetchJsonDocument(channelsUrl.toString(), source.id + ":channels"),
+    fetchJsonDocument(streamsUrl.toString(), source.id + ":streams"),
+  ]);
+  if (!Array.isArray(channelsData) || !Array.isArray(streamsData)) {
+    throw new Error(source.id + " expected channels.json and streams.json arrays");
+  }
+  const channelMap = new Map<string, any>();
+  for (const channel of channelsData) if (channel?.id) channelMap.set(String(channel.id), channel);
+  const arabicCountryCodes = new Set(["AE","BH","DZ","EG","IQ","JO","KM","KW","LB","LY","MA","MR","OM","PS","QA","SA","SD","SO","SY","TN","YE","TR"]);
+  const entries: ReturnType<typeof parseM3u> = [];
+  for (const stream of streamsData) {
+    const channel = stream?.channel ? channelMap.get(String(stream.channel)) : null;
+    if (!channel) continue;
+    const country = clean(channel.country || "");
+    const name = clean(stream.title || channel.name || "");
+    if (!arabicCountryCodes.has(country.toUpperCase()) && !/[\u0600-\u06FF]/.test(name)) continue;
+    const entry = makeJsonEntry(source, {
+      name,
+      url: stream.url,
+      id: stream.channel,
+      logo: "",
+      country,
+      group: Array.isArray(channel.categories) ? channel.categories.join(" ") : "",
+    }, entries.length, country);
+    if (!entry) continue;
+    if (stream.referrer) entry.referer = clean(stream.referrer);
+    if (stream.referrer) {
+      try { entry.origin = new URL(stream.referrer).origin; } catch {}
+    }
+    entries.push(entry);
+    if (entries.length >= MAX_ENTRIES_PER_SOURCE) break;
+  }
+  if (!entries.length) throw new Error(source.id + " returned no Arabic/Turkish streams");
+  return entries;
+}
+
 async function fetchPlaylist(source: PlaylistSource, db: any) {
   if (/\/UMStream\/\d+\/index\.m3u8?$/i.test(new URL(source.url).pathname)) {
     return await fetchNumberedHlsChannels(source);
@@ -564,6 +648,8 @@ async function fetchPlaylist(source: PlaylistSource, db: any) {
     if (source.websiteAdapter === "gist") return await fetchGistJson(source);
     if (source.websiteAdapter === "rimu") return await fetchRimuJson(source);
     if (source.websiteAdapter === "teleonline") return await fetchTeleonlineJson(source);
+    if (source.websiteAdapter === "nexus") return await fetchNexusJson(source);
+    if (source.websiteAdapter === "iptvorg") return await fetchIptvOrgJson(source);
     return source.websiteAdapter === "aloula"
       ? await fetchAloulaWebsite(source)
       : await fetchGenericWebsite(source);
