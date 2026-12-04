@@ -5271,8 +5271,6 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   String _currentChannelTitle = '';
   String _currentChannelId = '';
   List<Map<String, dynamic>> _channelOverlayItems = [];
-  double _channelVideoOffsetX = 0;
-  double _channelVideoOffsetY = 0;
   bool _channelListVisible = false;
   double _channelListWidth = 300;
   double _channelListHeightFactor = 0.88;
@@ -5332,98 +5330,9 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   Future<void> _loadCurrentChannelOverlay() async {
     final channelId = _currentChannelId;
     if (channelId.isEmpty) return;
-    final results = await Future.wait([
-      TvChannelOverlayService.load(channelId),
-      TvChannelOverlayService.loadVideoPosition(channelId),
-    ]);
+    final items = await TvChannelOverlayService.load(channelId);
     if (!mounted || channelId != _currentChannelId) return;
-    final items = results[0] as List<Map<String, dynamic>>;
-    final position = results[1] as Map<String, double>;
-    setState(() {
-      _channelOverlayItems = items;
-      _channelVideoOffsetX = position['x'] ?? 0;
-      _channelVideoOffsetY = position['y'] ?? 0;
-    });
-  }
-
-  Future<void> _editChannelVideoPosition() async {
-    if (!AuthService.isAdmin || widget.contentType != 'channel' || _currentChannelId.isEmpty) return;
-    final originalX = _channelVideoOffsetX;
-    final originalY = _channelVideoOffsetY;
-    var draftX = originalX;
-    var draftY = originalY;
-    final selected = await showDialog<Offset>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, updateDialog) => AlertDialog(
-          backgroundColor: const Color(0xFF191919),
-          title: const Text('تعديل موضع صورة البث', style: TextStyle(color: Colors.white)),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('حرّك الصورة داخل إطار المشغّل دون تغيير موضع أزرار التحكم.',
-                    style: TextStyle(color: Colors.white70, fontSize: 12)),
-                const SizedBox(height: 18),
-                Row(children: [
-                  const SizedBox(width: 70, child: Text('يمين / يسار', style: TextStyle(color: Colors.white70, fontSize: 12))),
-                  Expanded(child: Slider(
-                    value: draftX.clamp(-0.25, 0.25).toDouble(),
-                    min: -0.25, max: 0.25, divisions: 100,
-                    activeColor: gold,
-                    onChanged: (value) => updateDialog(() => draftX = value),
-                  )),
-                ]),
-                Row(children: [
-                  const SizedBox(width: 70, child: Text('فوق / تحت', style: TextStyle(color: Colors.white70, fontSize: 12))),
-                  Expanded(child: Slider(
-                    value: draftY.clamp(-0.25, 0.25).toDouble(),
-                    min: -0.25, max: 0.25, divisions: 100,
-                    activeColor: gold,
-                    onChanged: (value) => updateDialog(() => draftY = value),
-                  )),
-                ]),
-                Text('أفقي: ${(draftX * 100).round()}%   •   عمودي: ${(draftY * 100).round()}%',
-                    style: const TextStyle(color: Colors.white54, fontSize: 11)),
-                TextButton.icon(
-                  onPressed: () => updateDialog(() { draftX = 0; draftY = 0; }),
-                  icon: const Icon(Icons.restart_alt_rounded),
-                  label: const Text('إعادة للوضع الأصلي'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
-              onPressed: () => Navigator.pop(dialogContext, Offset(draftX, draftY)),
-              child: const Text('حفظ الموضع'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (selected == null || !mounted) return;
-    setState(() {
-      _channelVideoOffsetX = selected.dx;
-      _channelVideoOffsetY = selected.dy;
-    });
-    try {
-      await TvChannelOverlayService.saveVideoPosition(
-        _currentChannelId, selected.dx, selected.dy,
-      );
-      if (mounted) _message('تم حفظ موضع الصورة لهذه القناة');
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _channelVideoOffsetX = originalX;
-        _channelVideoOffsetY = originalY;
-      });
-      _message('تعذر حفظ موضع الصورة: $error');
-    }
-    _showControls();
+    setState(() => _channelOverlayItems = items);
   }
 
   Future<void> _editCurrentChannelOverlay() async {
@@ -6941,18 +6850,10 @@ void _toggleControlsLock() {
                   fit: StackFit.expand,
                   children: [
                     if (!opening)
-                      Transform.translate(
-                        offset: widget.contentType == 'channel'
-                            ? Offset(
-                                _channelVideoOffsetX * MediaQuery.sizeOf(context).width,
-                                _channelVideoOffsetY * MediaQuery.sizeOf(context).height,
-                              )
-                            : Offset.zero,
-                        child: Video(
-                          controller: controller,
-                          fit: _currentVideoFit,
-                          controls: NoVideoControls,
-                        ),
+                      Video(
+                        controller: controller,
+                        fit: _currentVideoFit,
+                        controls: NoVideoControls,
                       ),
                     if (!opening && widget.contentType == 'channel')
                       ValueListenableBuilder<Map<String, dynamic>?>(
@@ -7297,12 +7198,6 @@ void _toggleControlsLock() {
                                                         label: appText('حجم الصورة', 'Picture Size', 'Görüntü Boyutu'),
                                                         onTap: _cycleVideoFit,
                                                       ),
-                                                      if (widget.contentType == 'channel' && AuthService.isAdmin)
-                                                        _toolButton(
-                                                          icon: Icons.open_with_rounded,
-                                                          label: appText('موضع الصورة', 'Image Position', 'Görüntü Konumu'),
-                                                          onTap: _editChannelVideoPosition,
-                                                        ),
                                                       _toolButton(
                                                         icon: controlsLocked
                                                             ? Icons.lock_open_rounded
