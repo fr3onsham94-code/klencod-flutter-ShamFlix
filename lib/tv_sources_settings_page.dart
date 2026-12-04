@@ -1168,24 +1168,40 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
     if (sourceId.isEmpty || _healthScanningIds.contains(sourceId)) return;
     setState(() => _healthScanningIds.add(sourceId));
     try {
-      final accessToken = AuthService.client.auth.currentSession?.accessToken;
-      final response = await AuthService.client.functions.invoke(
-        'tv-channels-auto-sync',
-        headers: {if (accessToken != null) 'Authorization': 'Bearer $accessToken'},
-        body: {'mode': 'scan-source-health', 'source_id': sourceId},
-      );
-      final data = response.data;
-      if (response.status < 200 || response.status >= 300 ||
-          data is! Map || data['ok'] != true || data['result'] is! Map) {
-        throw StateError(data is Map ? (data['error']?.toString() ?? 'تعذر فحص المصدر') : 'تعذر الاتصال بخدمة الفحص');
-      }
-      final result = Map<String, dynamic>.from(data['result'] as Map);
-      final failed = (result['failed_channels'] as List? ?? [])
-          .whereType<Map>()
-          .map((row) => Map<String, dynamic>.from(row))
-          .toList();
+      final failed = <Map<String, dynamic>>[];
+      var checked = 0;
+      var working = 0;
+      var failedCount = 0;
+      var unknown = 0;
+      int? offset = 0;
+      do {
+        final accessToken = AuthService.client.auth.currentSession?.accessToken;
+        final response = await AuthService.client.functions.invoke(
+          'tv-channels-auto-sync',
+          headers: {if (accessToken != null) 'Authorization': 'Bearer $accessToken'},
+          body: {'mode': 'scan-source-health', 'source_id': sourceId, 'offset': offset},
+        );
+        final data = response.data;
+        if (response.status < 200 || response.status >= 300 ||
+            data is! Map || data['ok'] != true || data['result'] is! Map) {
+          throw StateError(data is Map ? (data['error']?.toString() ?? 'تعذر فحص المصدر') : 'تعذر الاتصال بخدمة الفحص');
+        }
+        final result = Map<String, dynamic>.from(data['result'] as Map);
+        checked += (result['checked'] as num?)?.toInt() ?? 0;
+        working += (result['working'] as num?)?.toInt() ?? 0;
+        failedCount += (result['failed'] as num?)?.toInt() ?? 0;
+        unknown += (result['unknown'] as num?)?.toInt() ?? 0;
+        failed.addAll((result['failed_channels'] as List? ?? [])
+            .whereType<Map>()
+            .map((row) => Map<String, dynamic>.from(row)));
+        final next = result['next_offset'];
+        offset = next is num ? next.toInt() : null;
+      } while (offset != null);
+      final result = <String, dynamic>{
+        'checked': checked, 'working': working, 'failed': failedCount, 'unknown': unknown,
+      };
       if (!mounted) return;
-      await showDialog<void>(
+      await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           backgroundColor: AppTheme.panel,
@@ -1195,7 +1211,7 @@ class _TvSourcesSettingsPageState extends State<TvSourcesSettingsPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('تم فحص ${result['checked'] ?? 0} رابط • يعمل: ${result['working'] ?? 0} • لا يعمل: ${result['failed'] ?? 0} • غير محسوم: ${result['unknown'] ?? 0}',
+                Text('تم فحص ${result['checked'] ?? 0} رابط • يعمل: ${result['working'] ?? 0} • قنوات متوقفة: ${result['failed'] ?? 0} • غير محسوم: ${result['unknown'] ?? 0}',
                   style: TextStyle(color: AppTheme.text, fontSize: 12)),
                 const SizedBox(height: 10),
                 if (failed.isEmpty)
