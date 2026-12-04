@@ -5968,8 +5968,6 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       _currentChannelIndex = index;
       _currentChannelId = id;
       _channelOverlayItems = [];
-      _channelVideoOffsetX = 0;
-      _channelVideoOffsetY = 0;
       _currentChannelTitle = valueOf(
         channel['name'],
         appText('قناة', 'Channel', 'Kanal'),
