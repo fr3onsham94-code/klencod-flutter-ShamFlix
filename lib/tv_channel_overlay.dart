@@ -51,13 +51,14 @@ class TvChannelOverlayService {
           .select('config').eq('channel_id', channelId).maybeSingle()
           .timeout(const Duration(seconds: 5));
       var config = draft?['config'];
-      if (config is! Map) {
+      var position = config is Map ? config['video_position'] : null;
+      if (position is! Map) {
         final published = await _client.from('tv_channel_overlays')
             .select('config').eq('channel_id', channelId).maybeSingle()
             .timeout(const Duration(seconds: 5));
         config = published?['config'];
+        position = config is Map ? config['video_position'] : null;
       }
-      final position = config is Map ? config['video_position'] : null;
       if (position is! Map) return fallback;
       return {
         'x': (double.tryParse(position['x']?.toString() ?? '') ?? 0).clamp(-0.25, 0.25).toDouble(),
