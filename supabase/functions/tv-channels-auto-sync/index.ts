@@ -193,6 +193,14 @@ function isArabicOrTurkishChannel(entry: {name:string; tvgLanguage:string; tvgCo
 }
 
 
+function isWantedChannel(entry: {name:string; tvgLanguage:string; tvgCountry:string; groupTitle:string}): boolean {
+  // Keep Arabic-language/country channels and all sports channels worldwide.
+  // Turkish channels are retained as the requested additional language.
+  return isArabicOrTurkishChannel(entry) ||
+    categoryOf(entry.groupTitle, entry.name) === "رياضية" ||
+    categoryOf(entry.groupTitle, entry.name) === "beIN SPORTS";
+}
+
 function countryPackageLabel(entry: {name:string; tvgLanguage:string; tvgCountry:string; groupTitle:string}): string {
   const raw = normalizeName(entry.tvgCountry);
   const countries: Record<string,string> = {
@@ -1416,9 +1424,9 @@ async function syncChannels(db: any, runId?: string) {
     .filter((x): x is {status:"fulfilled";source:PlaylistSource;entries:ReturnType<typeof parseM3u>} => x.status === "fulfilled")
     .map(x => ({
       source: x.source,
-      // Built-in public catalogues keep their Arabic/Turkish focus.
-      // User-added Xtream and M3U sources are imported in every language.
-      entries: x.source.isBuiltin ? x.entries.filter(isArabicOrTurkishChannel) : x.entries,
+      // Apply the same catalogue policy to every source: Arabic, Turkish,
+      // and sports channels from any country; exclude unrelated foreign channels.
+      entries: x.entries.filter(isWantedChannel),
     }));
   const websitePlaybackHeaders = new Map<string, { user_agent?: string; referer: string; origin: string }>();
   for (const source of sources) {
@@ -1445,7 +1453,7 @@ async function syncChannels(db: any, runId?: string) {
   for (const result of settledSources) {
     if (!result.source.dbId) continue;
     const effectiveEntries = result.status === "fulfilled"
-      ? (result.source.isBuiltin ? result.entries.filter(isArabicOrTurkishChannel) : result.entries)
+      ? result.entries.filter(isWantedChannel)
       : [];
     const entryCount = result.status === "fulfilled" ? effectiveEntries.length : null;
     const previousHash = String((allSourceRows || []).find((row: any) => String(row.id) === result.source.dbId)?.last_content_hash || "");
