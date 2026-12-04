@@ -1711,10 +1711,10 @@ Deno.serve(async (req: Request) => {
       return json({ok:true,mode:"scan-source-health",result:await scanSourceHealth(db,body.source_id)});
     }
     if (body.mode === "disable-failed-links") {
-      if (!adminAuthorized || !Array.isArray(body.server_ids) || body.server_ids.length>500) return json({error:"Admin authorization and up to 500 server_ids are required"},403);
+      if (!adminAuthorized || typeof body.source_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.source_id) || !Array.isArray(body.server_ids) || body.server_ids.length>500) return json({error:"Admin authorization, source_id and up to 500 server_ids are required"},403);
       const ids=body.server_ids.filter((id:any)=>typeof id==="string" && /^[0-9a-f-]{36}$/i.test(id));
       if(ids.length!==body.server_ids.length) return json({error:"Invalid server id"},400);
-      const {error}=await db.from("playback_servers").update({is_active:false}).in("id",ids);
+      const {error}=await db.from("playback_servers").update({is_active:false}).eq("source_id",body.source_id).in("id",ids);
       if(error) throw error;
       return json({ok:true,mode:"disable-failed-links",disabled:ids.length});
     }
