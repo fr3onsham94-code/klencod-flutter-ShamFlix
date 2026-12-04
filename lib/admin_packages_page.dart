@@ -230,7 +230,36 @@ class _AdminPackagesPageState extends State<AdminPackagesPage> {
                         ),
                         title: Text(channel['name'].toString(),
                             style: TextStyle(color: AppTheme.text)),
-                        trailing: Icon(Icons.drag_handle, color: packageGold),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'إنزال القناة',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: index >= items.length - 1 ? null : () {
+                                setDialogState(() {
+                                  final moved = items.removeAt(index);
+                                  items.insert(index + 1, moved);
+                                });
+                              },
+                              icon: const Icon(Icons.keyboard_arrow_down),
+                              color: packageGold,
+                            ),
+                            IconButton(
+                              tooltip: 'رفع القناة',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: index <= 0 ? null : () {
+                                setDialogState(() {
+                                  final moved = items.removeAt(index);
+                                  items.insert(index - 1, moved);
+                                });
+                              },
+                              icon: const Icon(Icons.keyboard_arrow_up),
+                              color: packageGold,
+                            ),
+                            Icon(Icons.drag_handle, color: packageGold),
+                          ],
+                        ),
                       );
                     },
                   ),
