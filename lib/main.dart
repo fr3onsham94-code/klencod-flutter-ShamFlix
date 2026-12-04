@@ -5667,7 +5667,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       await _savePreferredServer();
       final prefs = await SharedPreferences.getInstance();
       final savedRate = prefs.getDouble('${_settingsPrefix}_rate') ?? 1.0;
-      final savedFit = prefs.getInt('${_settingsPrefix}_fit') ?? 0;
+      final savedFit = prefs.getInt('${_settingsPrefix}_fit') ?? (widget.contentType == 'channel' ? 2 : 0);
       if (_playbackSpeeds.contains(savedRate)) await player.setRate(savedRate);
       if (mounted) setState(() {
         videoFitMode = savedFit.clamp(0, 2).toInt();
