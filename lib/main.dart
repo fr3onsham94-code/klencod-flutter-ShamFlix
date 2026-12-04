@@ -5216,6 +5216,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
           channelIsPublished: _currentChannelIndex >= 0 &&
               _currentChannelIndex < widget.channelQueue.length &&
               widget.channelQueue[_currentChannelIndex]['is_published'] == true,
+          onChannelPublicationChanged: () => channelRefreshNotifier.value++,
         ),
       ),
     );
