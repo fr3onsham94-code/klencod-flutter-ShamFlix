@@ -105,6 +105,12 @@ function canonicalChannelName(name: string): string {
   normalized = normalized
     .replace(/sports(?=\d)/g, "sport")
     .replace(/سبورت(?=\d)/g, "sport");
+
+  // beIN channel aliases are commonly published as "beIN 1", "beIN1",
+  // "beIN Sport 1", or "beIN Sports 1". They represent the same numbered feed.
+  const beinNumber = normalized.match(/^(?:bein(?:sport)?|بينسبورت|بيانسبورت|بينسبورتس|بيانسبورتس)(\d+)$/);
+  if (beinNumber) return "beinsports" + beinNumber[1];
+
   return normalized;
 }
 
