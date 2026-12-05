@@ -6789,6 +6789,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       _dashQualityTracks = const [];
 
       var opened = false;
+      _failoverInProgress = true;
       for (var attempt = 0; attempt < _runtimeServers.length; attempt++) {
         final candidateIndex = (selectedIndex + attempt) % _runtimeServers.length;
         final candidateUrl = valueOf(_runtimeServers[candidateIndex]['stream_url']).trim();
@@ -6808,6 +6809,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
           _failedServers.add(candidateIndex);
         }
       }
+      _failoverInProgress = false;
       if (!opened) throw StateError('تعذر تشغيل جميع سيرفرات القناة');
       _currentPlaybackUrl = nextUrl;
       _qualityMasterUrl = nextUrl;
@@ -6823,6 +6825,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       _showControls();
       unawaited(_loadHlsQualityVariants());
     } catch (e) {
+      _failoverInProgress = false;
       if (!mounted) return;
       if (widget.liveTvCinemaMode && _liveChannelQueue.isNotEmpty) {
         final movedToNext = await _playNextChannelAfterFailure();
