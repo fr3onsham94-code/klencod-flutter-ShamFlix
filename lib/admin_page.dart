@@ -74,7 +74,7 @@ class _AdminPageState extends State<AdminPage> {
   String bulkDeleteLabel = '';
   bool mergingSeries = false;
   double sidebarWidth=110, sidebarButtonSize=42, packageFontSize=11, sectionFontSize=12, packageIconSize=15, packageItemHeight=38;
-  double playerChannelListWidth = 300, playerChannelListHeight = 0.88, playerChannelFontSize = 14;
+  double playerChannelListWidth = 300, playerChannelListHeight = 0.88, playerChannelFontSize = 14, playerChannelOpacity = 0.95;
   bool playerChannelSettingsSaving = false;
   int playerChannelFitMode = -1; // -1 السماح للمستخدم، 0 احتواء، 1 قص، 2 تمديد
   bool playerChannelFitSettingsSaving = false;
@@ -2859,6 +2859,7 @@ class _AdminPageState extends State<AdminPage> {
           playerChannelListWidth = (double.tryParse(value['width']?.toString() ?? '') ?? 300).clamp(220, 420).toDouble();
           playerChannelListHeight = (double.tryParse(value['height_factor']?.toString() ?? '') ?? 0.88).clamp(0.55, 0.95).toDouble();
           playerChannelFontSize = (double.tryParse(value['font_size']?.toString() ?? '') ?? 14).clamp(11, 22).toDouble();
+          playerChannelOpacity = (double.tryParse(value['opacity']?.toString() ?? '') ?? 0.95).clamp(0.35, 1).toDouble();
         });
       }
     } catch (e) {
@@ -2876,6 +2877,7 @@ class _AdminPageState extends State<AdminPage> {
           'width': playerChannelListWidth,
           'height_factor': playerChannelListHeight,
           'font_size': playerChannelFontSize,
+          'opacity': playerChannelOpacity,
         },
       }, onConflict: 'setting_key');
       appSettingsRefreshNotifier.value++;
@@ -2896,11 +2898,12 @@ class _AdminPageState extends State<AdminPage> {
         children: [
           Text('إعدادات قائمة القنوات داخل المشغّل', style: TextStyle(color: adminGold, fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
-          Text('تحكم بعرض القائمة وارتفاعها وحجم خط أسماء القنوات. تُحفظ الإعدادات مركزياً وتُطبّق على جميع المستخدمين.', style: TextStyle(color: adminSecondaryText, fontSize: 11, height: 1.5)),
+          Text('تحكم بعرض القائمة وارتفاعها وحجم خط أسماء القنوات وشفافية خلفيتها. تُحفظ الإعدادات مركزياً وتُطبّق على جميع المستخدمين.', style: TextStyle(color: adminSecondaryText, fontSize: 11, height: 1.5)),
           const SizedBox(height: 10),
           _playerChannelSlider('عرض القائمة', playerChannelListWidth, 220, 420, (v) => setState(() => playerChannelListWidth = v)),
           _playerChannelSlider('ارتفاع القائمة', playerChannelListHeight * 100, 55, 95, (v) => setState(() => playerChannelListHeight = v / 100), suffix: '%'),
           _playerChannelSlider('حجم خط أسماء القنوات', playerChannelFontSize, 11, 22, (v) => setState(() => playerChannelFontSize = v)),
+          _playerChannelSlider('شفافية خلفية القائمة', playerChannelOpacity * 100, 35, 100, (v) => setState(() => playerChannelOpacity = v / 100), suffix: '%'),
           Align(
             alignment: Alignment.centerLeft,
             child: ElevatedButton.icon(
