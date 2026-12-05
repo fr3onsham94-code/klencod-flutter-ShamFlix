@@ -8129,7 +8129,7 @@ void _toggleControlsLock() {
                                     decoration: InputDecoration(
                                       hintText: 'ابحث عن قناة...',
                                       hintStyle: const TextStyle(color: Colors.white54, fontSize: 12),
-                                      prefixIcon: const Icon(Icons.search_rounded, color: gold, size: 20),
+                                      prefixIcon: Icon(Icons.search_rounded, color: gold, size: 20),
                                       isDense: true,
                                       filled: true,
                                       fillColor: Colors.white.withOpacity(0.07),
