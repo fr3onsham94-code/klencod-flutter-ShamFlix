@@ -2,7 +2,7 @@
 /// التعرّف على المصدر لا يعني أن كل خوادمه أو محتواه متاح دائماً.
 class StreamSourceDetector {
   static const List<String> supportedSourceNames = [
-    'm3u8', 'mp4', 'mkv',
+    'm3u8', 'mp4', 'mkv', 'php',
     'Animixplay', 'Dropbox', 'DoodStream', 'Dailymotion', 'Embed',
     'Fembed', 'Facebook', 'GoogleDrive', 'GogoAnime', 'MixDrop',
     'MediaShore', 'Onedrive', 'OKru', 'StreamTape', 'StreamSB',
