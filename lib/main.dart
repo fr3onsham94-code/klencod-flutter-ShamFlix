@@ -6653,16 +6653,34 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       _failedServers.clear();
       _sourceRefreshAttempted = false;
       _serverHealthCheckedKeys.clear();
-      _currentPlaybackUrl = nextUrl;
-      _qualityMasterUrl = nextUrl;
-      _qualityMasterServerIndex = currentServerIndex;
       _selectedQualityVariant = null;
       _qualityVariants = const [];
       _dashQualityTracks = const [];
 
-      await player.open(
-        Media(nextUrl, httpHeaders: _headersForServer(currentServerIndex)),
-      ).timeout(const Duration(seconds: 25));
+      var opened = false;
+      for (var attempt = 0; attempt < _runtimeServers.length; attempt++) {
+        final candidateIndex = (selectedIndex + attempt) % _runtimeServers.length;
+        final candidateUrl = valueOf(_runtimeServers[candidateIndex]['stream_url']).trim();
+        if (candidateUrl.isEmpty || !StreamSourceDetector.isDirectMediaUrl(candidateUrl)) {
+          _failedServers.add(candidateIndex);
+          continue;
+        }
+        try {
+          currentServerIndex = candidateIndex;
+          await player.open(
+            Media(candidateUrl, httpHeaders: _headersForServer(candidateIndex)),
+          ).timeout(const Duration(seconds: 25));
+          nextUrl = candidateUrl;
+          opened = true;
+          break;
+        } catch (_) {
+          _failedServers.add(candidateIndex);
+        }
+      }
+      if (!opened) throw StateError('تعذر تشغيل جميع سيرفرات القناة');
+      _currentPlaybackUrl = nextUrl;
+      _qualityMasterUrl = nextUrl;
+      _qualityMasterServerIndex = currentServerIndex;
       if (!mounted) return;
       await _savePreferredServer();
       unawaited(_loadCurrentChannelOverlay());
@@ -6675,6 +6693,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       unawaited(_loadHlsQualityVariants());
     } catch (e) {
       if (!mounted) return;
+      if (widget.liveTvCinemaMode && _liveChannelQueue.isNotEmpty) {
+        final movedToNext = await _playNextChannelAfterFailure();
+        if (movedToNext || !mounted) return;
+      }
       setState(() {
         opening = false;
         error = null;
