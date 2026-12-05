@@ -6425,8 +6425,11 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         final next = action == 'up' ? current - 1 : current + 1;
         if (current < 0 || next < 0 || next >= _livePackages.length) return;
         final other = _livePackages[next];
+        final previousOrder = package['sort_order'];
         await AuthService.client.from('content_packages').update({'sort_order':other['sort_order']}).eq('id',id);
-        await AuthService.client.from('content_packages').update({'sort_order':package['sort_order']}).eq('id',valueOf(other['id']));
+        await AuthService.client.from('content_packages').update({'sort_order':previousOrder}).eq('id',valueOf(other['id']));
+        package['sort_order'] = other['sort_order'];
+        other['sort_order'] = previousOrder;
         final updated = List<Map<String,dynamic>>.from(_livePackages);
         updated[current] = other; updated[next] = package; _livePackages = updated;
       }
