@@ -7725,6 +7725,7 @@ void _toggleControlsLock() {
                                 Divider(height: 1, color: gold.withOpacity(0.35)),
                                 Expanded(
                                   child: Row(
+                                    textDirection: TextDirection.ltr,
                                     children: [
                                       if (widget.liveTvCinemaMode && widget.livePackages.isNotEmpty)
                                         SizedBox(
