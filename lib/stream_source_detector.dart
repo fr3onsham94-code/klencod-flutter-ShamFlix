@@ -39,7 +39,7 @@ class StreamSourceDetector {
   static bool isDirectMediaUrl(String rawUrl) {
     final uri = Uri.tryParse(rawUrl.trim());
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return false;
-    return RegExp(r'\.(m3u8|mp4|mkv|m4v|mov|webm|avi|wmv|flv|mpg|mpeg|3gp|ts|mpd|mp3|aac|m4a|ogg|wav)$',
+    // Live providers may serve HLS playlists or segments through dynamic PHP endpoints.\n    // The media engine must inspect the response body instead of relying on the URL suffix.\n    return RegExp(r'\.(m3u8|mp4|mkv|m4v|mov|webm|avi|wmv|flv|mpg|mpeg|3gp|ts|mpd|mp3|aac|m4a|ogg|wav|php)$',
       caseSensitive: false).hasMatch(uri.path);
   }
 
