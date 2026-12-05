@@ -5466,6 +5466,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   late List<Map<String, dynamic>> _runtimeServers;
   late int _currentChannelIndex;
   late List<Map<String, dynamic>> _liveChannelQueue;
+  late List<Map<String, dynamic>> _livePackages;
+  late Map<String, List<Map<String, dynamic>>> _livePackageChannels;
   late String _selectedLivePackageId;
   String _currentChannelTitle = '';
   String _currentChannelId = '';
@@ -5500,6 +5502,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     _runtimeServers = widget.servers.map((server) => Map<String, dynamic>.from(server)).toList();
     _currentChannelIndex = widget.channelIndex;
     _liveChannelQueue = widget.channelQueue.map((e) => Map<String, dynamic>.from(e)).toList();
+    _livePackages = _livePackages.map((e) => Map<String, dynamic>.from(e)).toList();
+    _livePackageChannels = _livePackageChannels.map((key, value) => MapEntry(key, value.map((e) => Map<String, dynamic>.from(e)).toList()));
     _selectedLivePackageId = widget.livePackageId;
     _currentChannelTitle = widget.title;
     _currentChannelId = widget.contentType == 'channel' ? widget.contentId : '';
@@ -6311,7 +6315,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   }
 
   Future<void> _selectLivePackageInPlayer(String packageId) async {
-    final nextChannels = widget.livePackageChannels[packageId] ?? const <Map<String, dynamic>>[];
+    final nextChannels = _livePackageChannels[packageId] ?? const <Map<String, dynamic>>[];
     if (nextChannels.isEmpty) return;
     setState(() {
       _selectedLivePackageId = packageId;
@@ -7727,12 +7731,12 @@ void _toggleControlsLock() {
                                   child: Row(
                                     textDirection: TextDirection.ltr,
                                     children: [
-                                      if (widget.liveTvCinemaMode && widget.livePackages.isNotEmpty)
+                                      if (widget.liveTvCinemaMode && _livePackages.isNotEmpty)
                                         SizedBox(
                                           width: 132,
                                           child: ListView(
                                             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
-                                            children: widget.livePackages.map((package) {
+                                            children: _livePackages.map((package) {
                                               final packageId = package['id']?.toString() ?? '';
                                               final activePackage = packageId == _selectedLivePackageId;
                                               return Padding(
@@ -7742,6 +7746,7 @@ void _toggleControlsLock() {
                                                   borderRadius: BorderRadius.circular(7),
                                                   child: InkWell(
                                                     onTap: () => _selectLivePackageInPlayer(packageId),
+                                                    onLongPress: AuthService.isAdmin ? () => _showLivePackageActions(package) : null,
                                                     child: Padding(
                                                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 12),
                                                       child: Text(package['name']?.toString() ?? 'باقة', maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -7776,6 +7781,7 @@ void _toggleControlsLock() {
                                         color: active ? gold.withOpacity(0.16) : Colors.transparent,
                                         child: InkWell(
                                           onTap: () => _selectChannelInPlayer(index),
+                                          onLongPress: AuthService.isAdmin ? () => _showLiveChannelActions(index) : null,
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                                             child: Row(
