@@ -32,8 +32,9 @@ class AdminPage extends StatefulWidget {
     String title,
     ValueChanged<List<Map<String, dynamic>>> onSourcesDetected,
   )? openImportPage;
+  final Future<void> Function(Map<String, dynamic> channel)? onPreviewChannel;
 
-  const AdminPage({super.key, this.openImportPage});
+  const AdminPage({super.key, this.openImportPage, this.onPreviewChannel});
 
   @override
   State<AdminPage> createState() => _AdminPageState();
@@ -2323,6 +2324,7 @@ class _AdminPageState extends State<AdminPage> {
     final selectedPackageIds = existing == null
         ? _defaultContentPackageIds(packageType, packageOptions)
         : await _loadAssignedPackageIds(packageType, existing['id'].toString());
+    final originalPackageIds = Set<String>.from(selectedPackageIds);
     final serverDrafts = isSeries
         ? <Map<String, dynamic>>[]
         : await _loadServerDrafts('channel', existing: existing, legacyUrl: existing?['stream_url']?.toString());
@@ -2614,7 +2616,9 @@ class _AdminPageState extends State<AdminPage> {
         if (isSeries && importedAkwamEpisodes.isNotEmpty) {
           episodeImportSummary = await _saveImportedAkwamEpisodes(savedId, importedAkwamEpisodes);
         }
-        await _saveContentPackageAssignments(packageType, savedId, selectedPackageIds);
+        if (!setEquals(originalPackageIds, selectedPackageIds.toSet())) {
+          await _saveContentPackageAssignments(packageType, savedId, selectedPackageIds);
+        }
       }
       showMessage(
         episodeImportWarning != null
@@ -2974,7 +2978,12 @@ class _AdminPageState extends State<AdminPage> {
                           onPressed: () => _openSeriesSeasons(item),
                           icon: Icon(Icons.video_library_outlined, color: adminGold),
                         )
-                      else
+                      else ...[
+                        IconButton(
+                          tooltip: 'مشاهدة القناة',
+                          onPressed: widget.onPreviewChannel == null ? null : () => widget.onPreviewChannel!(item),
+                          icon: const Icon(Icons.play_circle_fill_rounded, color: Colors.greenAccent),
+                        ),
                         IconButton(
                           tooltip: 'سيرفرات التشغيل',
                           onPressed: () => _managePlaybackServers(
@@ -2984,6 +2993,7 @@ class _AdminPageState extends State<AdminPage> {
                           ),
                           icon: const Icon(Icons.dns_outlined, color: Colors.lightBlueAccent),
                         ),
+                      ],
                       IconButton(tooltip: 'تعديل', onPressed: () => openCatalogForm(section, existing: item), icon: Icon(Icons.edit, color: adminGold)),
                       IconButton(tooltip: published ? 'إلغاء النشر' : 'نشر', onPressed: () => toggleCatalogPublish(section, item), icon: Icon(published ? Icons.visibility_off : Icons.visibility, color: Colors.lightBlueAccent)),
                       if (isSeries)
@@ -3103,20 +3113,37 @@ class _AdminPageState extends State<AdminPage> {
     String contentId,
     List<String> packageIds,
   ) async {
-    final uri = _extraTableUrl('content_package_items').replace(queryParameters: {
+    final currentRows = await _extraLoad('content_package_items', {
       'content_type': 'eq.$contentType',
       'content_id': 'eq.$contentId',
+    }, order: 'sort_order.asc,created_at.asc');
+    final currentIds = currentRows.map((row) => row['package_id'].toString()).toSet();
+    final targetIds = packageIds.toSet();
+    final removeIds = currentIds.difference(targetIds);
+    final addIds = targetIds.difference(currentIds);
+    for (final packageId in removeIds) {
+      final removed = await http.delete(
+        _extraTableUrl('content_package_items').replace(queryParameters: {
+          'content_type': 'eq.$contentType',
+          'content_id': 'eq.$contentId',
+          'package_id': 'eq.$packageId',
+        }), headers: headers,
+      );
+      if (removed.statusCode != 200 && removed.statusCode != 204) throw Exception(_readError(removed));
+    }
+    if (addIds.isEmpty) return;
+    final maxOrder = currentRows.fold<int>(-1, (value, row) {
+      final order = int.tryParse(row['sort_order']?.toString() ?? '') ?? -1;
+      return order > value ? order : value;
     });
-    final removed = await http.delete(uri, headers: headers);
-    if (removed.statusCode != 200 && removed.statusCode != 204) throw Exception(_readError(removed));
-    if (packageIds.isEmpty) return;
     final response = await http.post(
       _extraTableUrl('content_package_items'),
       headers: headers,
-      body: jsonEncode(packageIds.map((packageId) => {
+      body: jsonEncode(addIds.map((packageId) => {
         'package_id': packageId,
         'content_type': contentType,
         'content_id': contentId,
+        'sort_order': maxOrder + 1 + addIds.toList().indexOf(packageId),
       }).toList()),
     );
     if (response.statusCode != 200 && response.statusCode != 201 && response.statusCode != 204) {
@@ -3188,7 +3215,10 @@ class _AdminPageState extends State<AdminPage> {
     String cookie = '',
     String drmKey = '',
     String licenseUrl = '',
+    Map<String, dynamic>? requestHeaders,
   }) => {
+    final normalizedHeaders = requestHeaders == null ? <String, dynamic>{} : Map<String, dynamic>.from(requestHeaders);
+    final rawHeaderText = normalizedHeaders.entries.map((entry) => '${entry.key}: ${entry.value}').join('\n');
     'name': TextEditingController(text: name),
     'url': TextEditingController(text: url),
     'user_agent': TextEditingController(text: userAgent),
@@ -3197,6 +3227,8 @@ class _AdminPageState extends State<AdminPage> {
     'cookie': TextEditingController(text: cookie),
     'drm_key': TextEditingController(text: drmKey),
     'license_url': TextEditingController(text: licenseUrl),
+    'raw_headers': TextEditingController(text: rawHeaderText),
+    'request_headers': normalizedHeaders,
     'active': active,
   };
 
@@ -3222,6 +3254,7 @@ class _AdminPageState extends State<AdminPage> {
         cookie: row['cookie']?.toString() ?? '',
         drmKey: row['drm_key']?.toString() ?? '',
         licenseUrl: row['license_url']?.toString() ?? '',
+        requestHeaders: row['request_headers'] is Map ? Map<String, dynamic>.from(row['request_headers']) : const {},
       )).toList();
     }
     return [
@@ -3234,10 +3267,33 @@ class _AdminPageState extends State<AdminPage> {
 
   void _disposeServerDrafts(List<Map<String, dynamic>> drafts) {
     for (final draft in drafts) {
-      for (final key in ['name', 'url', 'user_agent', 'referer', 'origin', 'cookie', 'drm_key', 'license_url']) {
+      for (final key in ['name', 'url', 'user_agent', 'referer', 'origin', 'cookie', 'drm_key', 'license_url', 'raw_headers']) {
         (draft[key] as TextEditingController).dispose();
       }
     }
+  }
+
+  void _parseRawServerHeaders(Map<String, dynamic> draft) {
+    final raw = (draft['raw_headers'] as TextEditingController).text;
+    final parsed = <String, String>{};
+    for (final line in raw.split(RegExp(r'\\r?\\n'))) {
+      final separator = line.indexOf(':');
+      if (separator <= 0) continue;
+      final key = line.substring(0, separator).trim();
+      final value = line.substring(separator + 1).trim();
+      if (key.isNotEmpty && value.isNotEmpty) parsed[key.toLowerCase()] = value;
+    }
+    String? take(String key) => parsed.remove(key);
+    final userAgent = take('user-agent');
+    final referer = take('referer');
+    final origin = take('origin');
+    final cookie = take('cookie');
+    if (userAgent != null) (draft['user_agent'] as TextEditingController).text = userAgent;
+    if (referer != null) (draft['referer'] as TextEditingController).text = referer;
+    if (origin != null) (draft['origin'] as TextEditingController).text = origin;
+    if (cookie != null) (draft['cookie'] as TextEditingController).text = cookie;
+    draft['request_headers'] = parsed.map((key, value) => MapEntry(
+      raw.split(RegExp(r'\\r?\\n')).firstWhere((line) => line.toLowerCase().startsWith('$key:'), orElse: () => key).split(':').first.trim(), value));
   }
 
   Widget _serverDraftsEditor({
@@ -3275,7 +3331,7 @@ class _AdminPageState extends State<AdminPage> {
                         tooltip: 'حذف السيرفر',
                         onPressed: () => setDialogState(() {
                           final removed = drafts.removeAt(index);                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            for (final key in ['name', 'url', 'user_agent', 'referer', 'origin', 'cookie', 'drm_key', 'license_url']) {
+                            for (final key in ['name', 'url', 'user_agent', 'referer', 'origin', 'cookie', 'drm_key', 'license_url', 'raw_headers']) {
                               (removed[key] as TextEditingController).dispose();
                             }
                           });
@@ -3297,6 +3353,28 @@ class _AdminPageState extends State<AdminPage> {
                       adminField(draft['cookie'] as TextEditingController, 'Cookie', maxLines: 2),
                       adminField(draft['drm_key'] as TextEditingController, 'DRM Key', maxLines: 2),
                       adminField(draft['license_url'] as TextEditingController, 'License URL'),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: draft['raw_headers'] as TextEditingController,
+                        minLines: 3, maxLines: 6,
+                        style: TextStyle(color: adminText, fontSize: 12, fontFamily: 'monospace'),
+                        decoration: InputDecoration(
+                          labelText: 'لصق بيانات الحماية دفعة واحدة',
+                          hintText: 'Host: example.com:443\\nUser-Agent: ...\\nReferer: ...',
+                          labelStyle: TextStyle(color: adminGold),
+                          hintStyle: TextStyle(color: adminSecondaryText, fontSize: 11),
+                          filled: true, fillColor: adminBg,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                      ),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          onPressed: () => setDialogState(() => _parseRawServerHeaders(draft)),
+                          icon: const Icon(Icons.auto_fix_high),
+                          label: const Text('تحليل وتوزيع البيانات'),
+                        ),
+                      ),
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
@@ -3365,6 +3443,7 @@ class _AdminPageState extends State<AdminPage> {
         'cookie': (draft['cookie'] as TextEditingController).text.trim(),
         'drm_key': (draft['drm_key'] as TextEditingController).text.trim(),
         'license_url': (draft['license_url'] as TextEditingController).text.trim(),
+        'request_headers': Map<String, dynamic>.from(draft['request_headers'] as Map? ?? const {}),
       });
     }
     if (rows.isEmpty) return;
