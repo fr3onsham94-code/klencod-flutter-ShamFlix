@@ -5190,6 +5190,9 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   @override
   @override
   Widget build(BuildContext context) {
+    if (loading || starting) {
+      return const ColoredBox(color: Colors.black);
+    }
     return Directionality(
       textDirection: appLocaleNotifier.value.languageCode == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: Container(
