@@ -7172,6 +7172,11 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   }
 
   void _toggleControls() {
+    if (widget.liveTvCinemaMode) {
+      setState(() => _channelListVisible = !_channelListVisible);
+      if (_channelListVisible) _showControls();
+      return;
+    }
     if (controlsLocked) {
       setState(() => controlsVisible = true);
       return;
@@ -8076,7 +8081,7 @@ void _toggleControlsLock() {
                       bottom: _channelListVisible
                           ? MediaQuery.sizeOf(context).height * (1 - _channelListHeightFactor) / 2
                           : 0,
-                      width: (widget.liveTvCinemaMode ? MediaQuery.sizeOf(context).width * 0.58 : _channelListWidth).clamp(220.0, MediaQuery.sizeOf(context).width * 0.92).toDouble(),
+                      width: (widget.liveTvCinemaMode ? _channelListWidth * 1.6 : _channelListWidth).clamp(220.0, MediaQuery.sizeOf(context).width * 0.92).toDouble(),
                       child: IgnorePointer(
                         ignoring: !_channelListVisible || _liveChannelQueue.isEmpty,
                         child: Material(
