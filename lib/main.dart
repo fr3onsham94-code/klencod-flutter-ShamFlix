@@ -5707,9 +5707,103 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     }
   }
 
+  Future<String> _resolveDynamicChannelUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || !['http', 'https'].contains(uri.scheme) ||
+        !uri.path.toLowerCase().endsWith('.php')) {
+      return rawUrl;
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 10));
+      for (final entry in _headersForServer().entries) {
+        request.headers.set(entry.key, entry.value);
+      }
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json, application/vnd.apple.mpegurl, application/x-mpegURL, */*');
+      request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-65535');
+      final response = await request.close().timeout(const Duration(seconds: 12));
+      if (response.statusCode < 200 || response.statusCode >= 400) return rawUrl;
+
+      var finalUri = uri;
+      if (response.redirects.isNotEmpty) {
+        for (final redirect in response.redirects) {
+          finalUri = finalUri.resolveUri(redirect.location);
+        }
+      }
+
+      final contentType = response.headers.contentType?.mimeType.toLowerCase() ?? '';
+      if (!contentType.contains('json') && !contentType.contains('text')) {
+        return finalUri.toString();
+      }
+
+      final bytes = <int>[];
+      final iterator = StreamIterator<List<int>>(response);
+      try {
+        while (bytes.length < 65536 && await iterator.moveNext()) {
+          final chunk = iterator.current;
+          final remaining = 65536 - bytes.length;
+          bytes.addAll(chunk.length > remaining ? chunk.take(remaining) : chunk);
+        }
+      } finally {
+        await iterator.cancel();
+      }
+      final body = utf8.decode(bytes, allowMalformed: true).trim();
+      if (body.isEmpty || body.startsWith('#EXTM3U')) return finalUri.toString();
+
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(body);
+      } catch (_) {
+        return finalUri.toString();
+      }
+
+      final candidates = <String>[];
+      void collect(dynamic value) {
+        if (value is Map) {
+          for (final entry in value.entries) {
+            collect(entry.value);
+          }
+        } else if (value is List) {
+          for (final item in value) {
+            collect(item);
+          }
+        } else if (value is String) {
+          final candidate = value.trim();
+          if (candidate.startsWith('http://') || candidate.startsWith('https://') ||
+              candidate.startsWith('/')) {
+            final resolved = finalUri.resolve(candidate).toString();
+            if (StreamSourceDetector.isDirectMediaUrl(resolved)) candidates.add(resolved);
+          }
+        }
+      }
+      collect(decoded);
+      if (candidates.isEmpty) return finalUri.toString();
+
+      candidates.sort((a, b) {
+        int rank(String value) {
+          final path = Uri.tryParse(value)?.path.toLowerCase() ?? '';
+          if (path.endsWith('.m3u8')) return 0;
+          if (path.endsWith('.mpd')) return 1;
+          if (path.endsWith('.mp4') || path.endsWith('.ts')) return 2;
+          return 3;
+        }
+        return rank(a).compareTo(rank(b));
+      });
+      return candidates.first;
+    } catch (_) {
+      return rawUrl;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<void> _open([String? url]) async {
     try {
       _currentPlaybackUrl = url ?? widget.url;
+      if (widget.contentType == 'channel') {
+        _currentPlaybackUrl = await _resolveDynamicChannelUrl(_currentPlaybackUrl!);
+      }
       _qualityMasterUrl = _currentPlaybackUrl;
       _qualityMasterServerIndex = currentServerIndex;
       _selectedQualityVariant = null;
