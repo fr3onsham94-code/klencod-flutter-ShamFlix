@@ -6375,6 +6375,19 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     }
 
     if (!mounted) return;
+
+    // Keep the live player visible after a failed channel open so the user can
+    // read the actual native playback error instead of being kicked out.
+    if (widget.contentType == 'channel') {
+      setState(() {
+        error = message;
+        opening = false;
+        controlsVisible = true;
+      });
+      _showControls();
+      return;
+    }
+
     setState(() { error = null; opening = false; controlsVisible = false; });
     await Future<void>.delayed(const Duration(milliseconds: 250));
     if (!mounted) return;
@@ -6983,6 +6996,23 @@ void _toggleControlsLock() {
                       ),
                     if (opening)
                       Center(child: CircularProgressIndicator(color: gold)),
+                    if (error != null)
+                      Center(
+                        child: Container(
+                          margin: const EdgeInsets.all(28),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xE6191919),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.redAccent.withValues(alpha: 0.55)),
+                          ),
+                          child: Text(
+                            'تعذر تشغيل البث\\n$error',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white, fontSize: 13),
+                          ),
+                        ),
+                      ),
                     if (controlsLocked)
                       Positioned(
                         bottom: 20,
