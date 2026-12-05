@@ -345,37 +345,12 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        backgroundColor: const Color(0xDD191919),
-        title: Text('طبقات البث • ${widget.channelTitle}', maxLines: 1, overflow: TextOverflow.ellipsis),
-        actions: [
-          IconButton(
-            tooltip: _preview ? 'العودة للتحرير' : 'معاينة',
-            onPressed: () => setState(() => _preview = !_preview),
-            icon: Icon(_preview ? Icons.edit : Icons.visibility),
-          ),
-          TextButton(
-            onPressed: _saving || _loading ? null : _toggleChannelPublication,
-            child: Text(_channelIsPublished ? 'إخفاء عن العامة' : 'نشر القناة'),
-          ),
-          TextButton(
-            onPressed: _saving || _loading ? null : _saveDraft,
-            child: const Text('حفظ كمسودة'),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 8),
-            child: ElevatedButton(
-              onPressed: _saving || _loading ? null : _publish,
-              child: const Text('نشر التعديلات'),
-            ),
-          ),
-        ],
-      ),
+      backgroundColor: Colors.black,
+      appBar: null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : LayoutBuilder(
+          : SafeArea(
+              child: LayoutBuilder(
               builder: (context, constraints) {
                 final size = Size(constraints.maxWidth, constraints.maxHeight);
                 return Stack(
@@ -441,11 +416,45 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                Row(
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'رجوع',
+                                      onPressed: () => Navigator.maybePop(context),
+                                      icon: const Icon(Icons.arrow_back, color: Colors.white70),
+                                    ),
+                                    Expanded(
+                                      child: Text('طبقات القناة • ${widget.channelTitle}',
+                                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: () => setState(() => _preview = !_preview),
+                                      icon: Icon(Icons.visibility, color: const Color(0xFFD6AC55)),
+                                      label: const Text('معاينة', style: TextStyle(color: Color(0xFFD6AC55))),
+                                    ),
+                                  ],
+                                ),
                                 Wrap(
                                   alignment: WrapAlignment.center,
                                   spacing: 8,
                                   runSpacing: 8,
                                   children: [
+                                    OutlinedButton.icon(
+                                      onPressed: _saving || _loading ? null : _toggleChannelPublication,
+                                      icon: Icon(_channelIsPublished ? Icons.visibility_off : Icons.public),
+                                      label: Text(_channelIsPublished ? 'إخفاء عن العامة' : 'نشر القناة'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      onPressed: _saving || _loading ? null : _saveDraft,
+                                      icon: const Icon(Icons.save_outlined),
+                                      label: const Text('حفظ كمسودة'),
+                                    ),
+                                    ElevatedButton.icon(
+                                      onPressed: _saving || _loading ? null : _publish,
+                                      icon: const Icon(Icons.publish),
+                                      label: const Text('نشر التعديلات'),
+                                    ),
                                     OutlinedButton.icon(
                                       onPressed: _addText,
                                       icon: const Icon(Icons.text_fields),
@@ -478,16 +487,24 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
                         ),
                       )
                     else
-                      const Positioned(
-                        bottom: 16,
-                        left: 0,
-                        right: 0,
+                      Positioned(
+                        bottom: 12,
+                        left: 12,
+                        right: 12,
                         child: SafeArea(
                           top: false,
-                          child: Center(
-                            child: Text(
-                              'معاينة الطبقات قبل النشر',
-                              style: TextStyle(color: Colors.white70, backgroundColor: Colors.black54),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(color: const Color(0xEE191919), borderRadius: BorderRadius.circular(12)),
+                            child: Row(
+                              children: [
+                                const Expanded(child: Text('معاينة الطبقات قبل النشر', style: TextStyle(color: Colors.white70))),
+                                TextButton.icon(
+                                  onPressed: () => setState(() => _preview = false),
+                                  icon: const Icon(Icons.edit, color: Color(0xFFD6AC55)),
+                                  label: const Text('العودة للتحرير', style: TextStyle(color: Color(0xFFD6AC55))),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -495,6 +512,7 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
                   ],
                 );
               },
+            ),
             ),
     );
   }
