@@ -8150,7 +8150,7 @@ void _toggleControlsLock() {
                                     onChanged: (value) => setState(() => _channelSearchQuery = value),
                                     style: const TextStyle(color: Colors.white, fontSize: 13),
                                     decoration: InputDecoration(
-                                      hintText: 'ابحث عن قناة...',
+                                      hintText: 'ابحث عن قناة ضمن جميع الباقات...',
                                       hintStyle: const TextStyle(color: Colors.white54, fontSize: 12),
                                       prefixIcon: Icon(Icons.search_rounded, color: gold, size: 20),
                                       isDense: true,
