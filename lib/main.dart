@@ -2767,6 +2767,52 @@ class _AccountPageState extends State<AccountPage> {
                   context,
                   MaterialPageRoute(
                     builder: (_) => AdminPage(
+                      onPreviewChannel: (channel) async {
+                        final channelId = valueOf(channel['id']).trim();
+                        if (channelId.isEmpty) return;
+                        try {
+                          final loaded = await SupabaseService.getPlaybackServers(
+                            contentType: 'channel',
+                            contentId: channelId,
+                          );
+                          final servers = loaded
+                              .where((server) => server['is_active'] != false)
+                              .map((server) => Map<String, dynamic>.from(server))
+                              .toList();
+                          if (servers.isEmpty && valueOf(channel['stream_url']).trim().isNotEmpty) {
+                            servers.add({'server_name': 'البث الأساسي', 'stream_url': valueOf(channel['stream_url']).trim(), 'is_active': true});
+                          }
+                          if (servers.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('لا يوجد رابط تشغيل فعال لهذه القناة')),
+                            );
+                            return;
+                          }
+                          var selected = servers.indexWhere((server) =>
+                            valueOf(server['stream_url']).trim().isNotEmpty &&
+                            StreamSourceDetector.isDirectMediaUrl(valueOf(server['stream_url']).trim()));
+                          if (selected < 0) selected = 0;
+                          await Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => ShamFlixPlayerPage(
+                              url: valueOf(servers[selected]['stream_url']).trim(),
+                              title: valueOf(channel['name'], 'معاينة قناة'),
+                              servers: servers,
+                              initialServerIndex: selected,
+                              progressKey: 'channel-$channelId',
+                              contentType: 'channel',
+                              contentId: channelId,
+                              channelQueue: [Map<String, dynamic>.from(channel)],
+                              channelIndex: 0,
+                            ),
+                          ));
+                        } catch (error) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('تعذر فتح القناة: $error')),
+                            );
+                          }
+                        }
+                      },
                       openImportPage: (url, title, onSourcesDetected) async {
                         await Navigator.of(context).push(
                           MaterialPageRoute(
