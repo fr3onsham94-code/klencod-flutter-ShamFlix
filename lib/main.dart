@@ -1557,6 +1557,104 @@ class _HomePageState extends State<HomePage> {
     return const ChannelsPackagesPage();
   }
 
+  Widget _buildFloatingNavItem({
+    required IconData icon,
+    required IconData selectedIcon,
+    required String label,
+    required int index,
+  }) {
+    final selected = selectedTab == index;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(19),
+            onTap: () {
+              if (index == 3) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const ChannelsPackagesPage(cinemaLaunch: true),
+                  ),
+                );
+                return;
+              }
+              if (selectedTab != index) {
+                setState(() => selectedTab = index);
+              }
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 230),
+              curve: Curves.easeOutCubic,
+              decoration: BoxDecoration(
+                gradient: selected
+                    ? LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color.lerp(bottomNavPrimary, Colors.white, 0.18)!,
+                          bottomNavPrimary,
+                          Color.lerp(bottomNavPrimary, Colors.black, 0.12)!,
+                        ],
+                      )
+                    : null,
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: bottomNavPrimary.withOpacity(0.32),
+                          blurRadius: 13,
+                          spreadRadius: -2,
+                          offset: const Offset(0, 3),
+                        ),
+                        BoxShadow(
+                          color: Colors.white.withOpacity(0.18),
+                          blurRadius: 3,
+                          offset: const Offset(0, 1),
+                        ),
+                      ]
+                    : const [],
+              ),
+              child: Center(
+                child: AnimatedScale(
+                  scale: selected ? 1.04 : 1,
+                  duration: const Duration(milliseconds: 220),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        selected ? selectedIcon : icon,
+                        size: selected ? 21 : 20,
+                        color: selected
+                            ? Colors.black.withOpacity(0.88)
+                            : bottomNavSecondaryText,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selected
+                              ? Colors.black.withOpacity(0.9)
+                              : bottomNavSecondaryText,
+                          fontSize: selected ? 9.5 : 9,
+                          fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
