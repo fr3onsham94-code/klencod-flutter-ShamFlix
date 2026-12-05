@@ -1577,57 +1577,86 @@ class _HomePageState extends State<HomePage> {
             children: pages,
           ),
         ),
-        bottomNavigationBar: NavigationBar(
-          backgroundColor: bottomNavBackground,
-          indicatorColor: bottomNavPrimary.withOpacity(0.20),
-          height: 62,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>((states) {
-            return TextStyle(
-              color: states.contains(WidgetState.selected) ? bottomNavText : bottomNavSecondaryText,
-              fontSize: states.contains(WidgetState.selected) ? 10 : 9,
-              fontWeight: states.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.normal,
-            );
-          }),
-          selectedIndex: selectedTab,
-          onDestinationSelected: (index) {
-            if (index == 3) {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const ChannelsPackagesPage(cinemaLaunch: true)),
-              );
-              return;
-            }
-            setState(() {
-              selectedTab = index;
-            });
-          },
-          destinations: [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined, color: bottomNavSecondaryText, size: 19),
-              selectedIcon: Icon(Icons.home, color: bottomNavPrimary, size: 19),
-              label: appText('الرئيسية', 'Home', 'Ana Sayfa'),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 5, 14, 9),
+            child: Container(
+              height: 70,
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.lerp(bottomNavBackground, Colors.white, 0.075)!,
+                    bottomNavBackground,
+                    Color.lerp(bottomNavBackground, Colors.black, 0.28)!,
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(25),
+                border: Border.all(
+                  color: Colors.white.withOpacity(0.10),
+                  width: 1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.62),
+                    blurRadius: 20,
+                    offset: const Offset(0, 9),
+                  ),
+                  BoxShadow(
+                    color: Colors.white.withOpacity(0.055),
+                    blurRadius: 5,
+                    offset: const Offset(0, -2),
+                  ),
+                  BoxShadow(
+                    color: bottomNavPrimary.withOpacity(0.10),
+                    blurRadius: 18,
+                    spreadRadius: -5,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                textDirection: appLocaleNotifier.value.languageCode == 'ar'
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                children: [
+                  _buildFloatingNavItem(
+                    icon: Icons.home_outlined,
+                    selectedIcon: Icons.home_rounded,
+                    label: appText('الرئيسية', 'Home', 'Ana Sayfa'),
+                    index: 0,
+                  ),
+                  _buildFloatingNavItem(
+                    icon: Icons.movie_outlined,
+                    selectedIcon: Icons.movie_rounded,
+                    label: appText('الأفلام', 'Movies', 'Filmler'),
+                    index: 1,
+                  ),
+                  _buildFloatingNavItem(
+                    icon: Icons.video_library_outlined,
+                    selectedIcon: Icons.video_library_rounded,
+                    label: appText('المسلسلات', 'Series', 'Diziler'),
+                    index: 2,
+                  ),
+                  _buildFloatingNavItem(
+                    icon: Icons.live_tv_outlined,
+                    selectedIcon: Icons.live_tv_rounded,
+                    label: appText('مباشر', 'Live TV', 'Canlı TV'),
+                    index: 3,
+                  ),
+                  _buildFloatingNavItem(
+                    icon: Icons.person_outline_rounded,
+                    selectedIcon: Icons.person_rounded,
+                    label: appText('حسابي', 'My Account', 'Hesabım'),
+                    index: 4,
+                  ),
+                ],
+              ),
             ),
-            NavigationDestination(
-              icon: Icon(Icons.movie_outlined, color: bottomNavSecondaryText, size: 19),
-              selectedIcon: Icon(Icons.movie, color: bottomNavPrimary, size: 19),
-              label: appText('الأفلام', 'Movies', 'Filmler'),
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.video_library_outlined, color: bottomNavSecondaryText, size: 19),
-              selectedIcon: Icon(Icons.video_library, color: bottomNavPrimary, size: 19),
-              label: appText('المسلسلات', 'Series', 'Diziler'),
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.live_tv_outlined, color: bottomNavSecondaryText, size: 19),
-              selectedIcon: Icon(Icons.live_tv, color: bottomNavPrimary, size: 19),
-              label: appText('مباشر', 'Live TV', 'Canlı TV'),
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.person_outline, color: bottomNavSecondaryText, size: 19),
-              selectedIcon: Icon(Icons.person, color: bottomNavPrimary, size: 19),
-              label: appText('حسابي', 'My Account', 'Hesabım'),
-            ),
-          ],
+          ),
         ),
       ),
     );
