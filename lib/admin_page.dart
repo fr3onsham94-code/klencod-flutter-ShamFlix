@@ -2616,7 +2616,8 @@ class _AdminPageState extends State<AdminPage> {
         if (isSeries && importedAkwamEpisodes.isNotEmpty) {
           episodeImportSummary = await _saveImportedAkwamEpisodes(savedId, importedAkwamEpisodes);
         }
-        if (!setEquals(originalPackageIds, selectedPackageIds.toSet())) {
+        if (originalPackageIds.length != selectedPackageIds.toSet().length ||
+            !originalPackageIds.containsAll(selectedPackageIds)) {
           await _saveContentPackageAssignments(packageType, savedId, selectedPackageIds);
         }
       }
@@ -3216,9 +3217,10 @@ class _AdminPageState extends State<AdminPage> {
     String drmKey = '',
     String licenseUrl = '',
     Map<String, dynamic>? requestHeaders,
-  }) => {
+  }) {
     final normalizedHeaders = requestHeaders == null ? <String, dynamic>{} : Map<String, dynamic>.from(requestHeaders);
     final rawHeaderText = normalizedHeaders.entries.map((entry) => '${entry.key}: ${entry.value}').join('\n');
+    return {
     'name': TextEditingController(text: name),
     'url': TextEditingController(text: url),
     'user_agent': TextEditingController(text: userAgent),
@@ -3230,7 +3232,8 @@ class _AdminPageState extends State<AdminPage> {
     'raw_headers': TextEditingController(text: rawHeaderText),
     'request_headers': normalizedHeaders,
     'active': active,
-  };
+    };
+  }
 
   Future<List<Map<String, dynamic>>> _loadServerDrafts(
     String type, {
