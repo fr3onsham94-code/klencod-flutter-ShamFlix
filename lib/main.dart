@@ -5579,7 +5579,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     );
   }
 
-  Map<String, String> _headersForServer([int? serverIndex]) {
+  Map<String, String> _headersForServer([int? serverIndex, String? requestUrl]) {
     final result = serverIndex == null ? Map<String, String>.from(widget.headers) : <String, String>{};
     final index = serverIndex ?? currentServerIndex;
     if (index >= 0 && index < _runtimeServers.length) {
@@ -5612,6 +5612,27 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       if (cookie.isNotEmpty && !result.keys.any((key) => key.toLowerCase() == 'cookie')) {
         result['Cookie'] = cookie;
       }
+    }
+    final requestUri = Uri.tryParse((requestUrl ?? '').trim());
+    final isGoostonePhp = requestUri != null &&
+        requestUri.host.toLowerCase() == 'goostone26.optikl.ink' &&
+        requestUri.path.toLowerCase().endsWith('/main.php');
+    if (isGoostonePhp) {
+      void setIfMissing(String name, String value) {
+        if (!result.keys.any((key) => key.toLowerCase() == name.toLowerCase())) {
+          result[name] = value;
+        }
+      }
+      // Reproduce the request headers already proven to work with the external player.
+      setIfMissing('User-Agent',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36');
+      setIfMissing('Referer', 'https://www.w2.maziikaaaaa.shop/');
+      setIfMissing('Origin', 'https://www.w2.maziikaaaaa.shop');
+      setIfMissing('sec-ch-ua',
+          '"Not/A)Brand";v="99", "Google Chrome";v="136", "Chromium";v="136"');
+      setIfMissing('Sec-Fetch-Site', 'cross-site');
+      setIfMissing('Sec-Fetch-Mode', 'cors');
+      setIfMissing('Sec-Fetch-Dest', 'empty');
     }
     return result;
   }
@@ -5710,6 +5731,12 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   Future<String> _resolveDynamicChannelUrl(String rawUrl) async {
     final initialUri = Uri.tryParse(rawUrl.trim());
     if (initialUri == null || !['http', 'https'].contains(initialUri.scheme)) {
+      return rawUrl;
+    }
+    // The PHP endpoint is the playback URL. A preliminary Dart GET can receive
+    // its static poster response instead of the actual media-player request.
+    if (initialUri.host.toLowerCase() == 'goostone26.optikl.ink' &&
+        initialUri.path.toLowerCase().endsWith('/main.php')) {
       return rawUrl;
     }
 
@@ -5873,7 +5900,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
           _adminChannelFitMode = -1;
         }
       }
-      await player.open(Media(_currentPlaybackUrl!, httpHeaders: _headersForServer())).timeout(const Duration(seconds: 20));
+      await player.open(Media(_currentPlaybackUrl!, httpHeaders: _headersForServer(null, _currentPlaybackUrl))).timeout(const Duration(seconds: 20));
       if (!mounted) return;
       await _savePreferredServer();
       final prefs = await SharedPreferences.getInstance();
@@ -6461,7 +6488,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
           _qualityMasterServerIndex = next;
           _selectedQualityVariant = null;
           _qualityVariants = const [];
-          await player.open(Media(nextUrl, httpHeaders: _headersForServer(next))).timeout(const Duration(seconds: 20));
+          await player.open(Media(nextUrl, httpHeaders: _headersForServer(next, nextUrl))).timeout(const Duration(seconds: 20));
           if (!mounted) return;
           final playbackPrefs = await SharedPreferences.getInstance();
           await _restoreTrackPreferences(playbackPrefs);
