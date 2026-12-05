@@ -5477,6 +5477,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   double _channelListHeightFactor = 0.88;
   double _channelListFontSize = 14;
   double _channelListOpacity = 0.95;
+  final Set<String> _favoriteLiveChannelIds = <String>{};
+  String _channelSearchQuery = '';
   final Set<int> _failedServers = <int>{};
   bool _failoverInProgress = false;
   bool _sourceRefreshAttempted = false;
@@ -5532,6 +5534,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     _tracksSubscription = player.stream.tracks.listen(_handleDashTracks);
     unawaited(_loadPlaybackWelcome());
     unawaited(_loadChannelListSettings());
+    unawaited(_loadLiveFavorites());
     if (widget.contentType == 'channel') unawaited(_loadCurrentChannelOverlay());
     _open();
   }
@@ -5564,6 +5567,54 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       ),
     );
     if (saved == true) await _loadCurrentChannelOverlay();
+  }
+
+  String get _liveFavoritesKey => 'shamflix_live_favorites_${AuthService.client.auth.currentUser?.id ?? 'guest'}';
+
+  Future<void> _loadLiveFavorites() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_liveFavoritesKey) ?? const <String>[];
+      if (!mounted) return;
+      setState(() {
+        _favoriteLiveChannelIds
+          ..clear()
+          ..addAll(saved);
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _toggleLiveFavorite(Map<String, dynamic> channel) async {
+    final id = valueOf(channel['id']).trim();
+    if (id.isEmpty) return;
+    final added = !_favoriteLiveChannelIds.contains(id);
+    setState(() {
+      if (added) {
+        _favoriteLiveChannelIds.add(id);
+      } else {
+        _favoriteLiveChannelIds.remove(id);
+      }
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_liveFavoritesKey, _favoriteLiveChannelIds.toList());
+    } catch (_) {
+      _message('تعذر حفظ المفضلة على هذا الجهاز');
+    }
+  }
+
+  List<Map<String, dynamic>> get _visibleLiveChannels {
+    final query = _channelSearchQuery.trim().toLowerCase();
+    final items = _liveChannelQueue.where((channel) {
+      if (query.isEmpty) return true;
+      return valueOf(channel['name']).toLowerCase().contains(query);
+    }).toList();
+    items.sort((a, b) {
+      final aFav = _favoriteLiveChannelIds.contains(valueOf(a['id']));
+      final bFav = _favoriteLiveChannelIds.contains(valueOf(b['id']));
+      return aFav == bFav ? 0 : (aFav ? -1 : 1);
+    });
+    return items;
   }
 
   Future<void> _loadChannelListSettings() async {
@@ -7843,6 +7894,23 @@ void _toggleControlsLock() {
                                   ),
                                 ),
                                 Divider(height: 1, color: gold.withOpacity(0.35)),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+                                  child: TextField(
+                                    onChanged: (value) => setState(() => _channelSearchQuery = value),
+                                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                                    decoration: InputDecoration(
+                                      hintText: 'ابحث عن قناة...',
+                                      hintStyle: const TextStyle(color: Colors.white54, fontSize: 12),
+                                      prefixIcon: const Icon(Icons.search_rounded, color: gold, size: 20),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: Colors.white.withOpacity(0.07),
+                                      contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: BorderSide.none),
+                                    ),
+                                  ),
+                                ),
                                 Expanded(
                                   child: Row(
                                     textDirection: TextDirection.ltr,
@@ -7879,7 +7947,7 @@ void _toggleControlsLock() {
                                       Expanded(
                                         child: ListView.separated(
                                           padding: const EdgeInsets.symmetric(vertical: 8),
-                                          itemCount: _liveChannelQueue.length,
+                                          itemCount: _visibleLiveChannels.length,
                                     separatorBuilder: (_, __) => const Divider(
                                       height: 1,
                                       indent: 14,
@@ -7887,8 +7955,9 @@ void _toggleControlsLock() {
                                       color: Colors.white10,
                                     ),
                                     itemBuilder: (context, index) {
-                                      final channel = _liveChannelQueue[index];
-                                      final active = index == _currentChannelIndex;
+                                      final channel = _visibleLiveChannels[index];
+                                      final queueIndex = _liveChannelQueue.indexWhere((item) => valueOf(item['id']) == valueOf(channel['id']));
+                                      final active = valueOf(channel['id']) == _currentChannelId;
                                       final channelName = valueOf(
                                         channel['name'],
                                         appText('قناة ${index + 1}', 'Channel ${index + 1}', 'Kanal ${index + 1}'),
@@ -7896,8 +7965,8 @@ void _toggleControlsLock() {
                                       return Material(
                                         color: active ? gold.withOpacity(0.16) : Colors.transparent,
                                         child: InkWell(
-                                          onTap: () => _selectChannelInPlayer(index),
-                                          onLongPress: AuthService.isAdmin ? () => _showLiveChannelActions(index) : null,
+                                          onTap: () => _selectChannelInPlayer(queueIndex),
+                                          onLongPress: AuthService.isAdmin ? () => _showLiveChannelActions(queueIndex) : null,
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                                             child: Row(
@@ -7917,6 +7986,16 @@ void _toggleControlsLock() {
                                                       fontSize: _channelListFontSize,
                                                       fontWeight: active ? FontWeight.bold : FontWeight.w500,
                                                     ),
+                                                  ),
+                                                ),
+                                                IconButton(
+                                                  tooltip: _favoriteLiveChannelIds.contains(valueOf(channel['id'])) ? 'إزالة من المفضلة' : 'إضافة للمفضلة',
+                                                  visualDensity: VisualDensity.compact,
+                                                  onPressed: () => _toggleLiveFavorite(channel),
+                                                  icon: Icon(
+                                                    _favoriteLiveChannelIds.contains(valueOf(channel['id'])) ? Icons.star_rounded : Icons.star_border_rounded,
+                                                    color: gold,
+                                                    size: 19,
                                                   ),
                                                 ),
                                                 if (active)
