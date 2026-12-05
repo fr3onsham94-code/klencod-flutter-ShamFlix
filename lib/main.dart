@@ -6478,6 +6478,55 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   }
 
 
+  Future<void> _addLivePackageFromPlayer() async {
+    if (!AuthService.isAdmin) return;
+    final name = await _askLiveText('اسم الباقة الجديدة', '');
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    try {
+      final nextOrder = _livePackages.isEmpty ? 0 : _livePackages.map((p) => (p['sort_order'] as num?)?.toInt() ?? 0).reduce((a,b) => a > b ? a : b) + 1;
+      final row = await AuthService.client.from('content_packages').insert({'name': name.trim(), 'content_type': 'channel', 'sort_order': nextOrder}).select('id,name,sort_order').single();
+      final package = Map<String,dynamic>.from(row);
+      if (!mounted) return;
+      setState(() { _livePackages.add(package); _livePackageChannels[valueOf(package['id'])] = []; _selectedLivePackageId = valueOf(package['id']); _liveChannelQueue = []; _currentChannelIndex = -1; });
+      _message('تمت إضافة الباقة');
+    } catch(e) { _message('تعذرت إضافة الباقة: $e'); }
+  }
+
+  Future<void> _addLiveChannelFromPlayer() async {
+    if (!AuthService.isAdmin) return;
+    if (_livePackages.isEmpty) { _message('أضف باقة أولاً'); return; }
+    final nameController = TextEditingController(), urlController = TextEditingController();
+    var packageId = _livePackages.any((p) => valueOf(p['id']) == _selectedLivePackageId) ? _selectedLivePackageId : valueOf(_livePackages.first['id']);
+    final result = await showDialog<Map<String,String>>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        backgroundColor: const Color(0xFF191919), title: const Text('إضافة قناة جديدة', style: TextStyle(color: Colors.white)),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: nameController, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'اسم القناة')),
+          TextField(controller: urlController, style: const TextStyle(color: Colors.white), keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'رابط البث')),
+          DropdownButtonFormField<String>(value: packageId, dropdownColor: const Color(0xFF252525), decoration: const InputDecoration(labelText: 'الباقة'),
+            items: _livePackages.map((p) => DropdownMenuItem(value: valueOf(p['id']), child: Text(valueOf(p['name']), style: const TextStyle(color: Colors.white)))).toList(),
+            onChanged: (v) { if (v != null) setDialogState(() => packageId = v); }),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+          FilledButton(onPressed: () { final n=nameController.text.trim(), u=urlController.text.trim(); if(n.isEmpty || Uri.tryParse(u)?.hasScheme != true) return; Navigator.pop(dialogContext, {'name':n,'url':u,'packageId':packageId}); }, child: const Text('إضافة')),
+        ],
+      ),
+    ));
+    nameController.dispose(); urlController.dispose();
+    if (result == null || !mounted) return;
+    try {
+      final row = await AuthService.client.from('channels').insert({'name':result['name'],'stream_url':result['url'],'is_live':true,'is_published':true}).select().single();
+      final channel = Map<String,dynamic>.from(row), targetId = result['packageId']!;
+      final current = _livePackageChannels[targetId] ?? <Map<String,dynamic>>[];
+      await AuthService.client.from('content_package_items').insert({'content_type':'channel','package_id':targetId,'content_id':channel['id'],'sort_order':current.length});
+      await AuthService.client.from('playback_servers').insert({'channel_id':channel['id'],'server_name':'السيرفر 1','stream_url':result['url'],'sort_order':0,'is_active':true,'request_headers':<String,dynamic>{}});
+      if (!mounted) return;
+      setState(() { _livePackageChannels[targetId] = [...current,channel]; if (_selectedLivePackageId == targetId) _liveChannelQueue = List<Map<String,dynamic>>.from(_livePackageChannels[targetId]!); });
+      _message('تمت إضافة القناة إلى الباقة المحددة');
+    } catch(e) { _message('تعذرت إضافة القناة: $e'); }
+  }
+
   Future<String?> _askLiveText(String title, String initial) async {
     final c = TextEditingController(text: initial);
     final result = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
@@ -8138,6 +8187,16 @@ void _toggleControlsLock() {
                                           ),
                                         ),
                                       ),
+                                      if (AuthService.isAdmin)
+                                        PopupMenuButton<String>(
+                                          tooltip: 'إضافة', color: const Color(0xFF202020),
+                                          icon: Icon(Icons.add_circle_outline_rounded, color: gold),
+                                          onSelected: (value) { if (value == 'package') _addLivePackageFromPlayer(); if (value == 'channel') _addLiveChannelFromPlayer(); },
+                                          itemBuilder: (_) => const [
+                                            PopupMenuItem(value: 'package', child: Text('إضافة باقة', style: TextStyle(color: Colors.white))),
+                                            PopupMenuItem(value: 'channel', child: Text('إضافة قناة', style: TextStyle(color: Colors.white))),
+                                          ],
+                                        ),
                                       IconButton(
                                         tooltip: appText('إغلاق', 'Close', 'Kapat'),
                                         onPressed: () => setState(() => _channelListVisible = false),
@@ -8185,7 +8244,7 @@ void _toggleControlsLock() {
                                                     onTap: () => _selectLivePackageInPlayer(packageId),
                                                     onLongPress: AuthService.isAdmin ? () => _showLivePackageActions(package) : null,
                                                     child: Padding(
-                                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 12),
+                                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
                                                       child: Row(
                                                         children: [
                                                           Expanded(child: Text(package['name']?.toString() ?? 'باقة', maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -8205,14 +8264,9 @@ void _toggleControlsLock() {
                                         VerticalDivider(width: 1, color: gold.withOpacity(0.3)),
                                       Expanded(
                                         child: ListView.separated(
-                                          padding: const EdgeInsets.symmetric(vertical: 8),
+                                          padding: const EdgeInsets.symmetric(vertical: 2),
                                           itemCount: _visibleLiveChannels.length,
-                                    separatorBuilder: (_, __) => const Divider(
-                                      height: 1,
-                                      indent: 14,
-                                      endIndent: 14,
-                                      color: Colors.white10,
-                                    ),
+                                    separatorBuilder: (_, __) => const SizedBox.shrink(),
                                     itemBuilder: (context, index) {
                                       final channel = _visibleLiveChannels[index];
                                       final active = valueOf(channel['id']) == _currentChannelId;
@@ -8226,7 +8280,7 @@ void _toggleControlsLock() {
                                           onTap: () => _selectLiveChannelFromList(channel),
                                           onLongPress: AuthService.isAdmin ? () => _showLiveChannelActionsFromList(channel) : null,
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                                             child: Row(
                                               children: [
                                                 if (active)
