@@ -1563,7 +1563,7 @@ class _HomePageState extends State<HomePage> {
       homeContent(),
       moviesPage(),
       tvPage(),
-      channelsPage(),
+      const SizedBox.shrink(),
       const AccountPage(),
     ];
 
@@ -1591,6 +1591,12 @@ class _HomePageState extends State<HomePage> {
           }),
           selectedIndex: selectedTab,
           onDestinationSelected: (index) {
+            if (index == 3) {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ChannelsPackagesPage(cinemaLaunch: true)),
+              );
+              return;
+            }
             setState(() {
               selectedTab = index;
             });
@@ -4415,7 +4421,8 @@ class _ShamFlixPlayerSettingsPageState extends State<ShamFlixPlayerSettingsPage>
 }
 
 class ChannelsPackagesPage extends StatefulWidget {
-  const ChannelsPackagesPage({super.key});
+  final bool cinemaLaunch;
+  const ChannelsPackagesPage({super.key, this.cinemaLaunch = false});
 
   @override
   State<ChannelsPackagesPage> createState() => _ChannelsPackagesPageState();
@@ -4447,6 +4454,8 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   int gridColumns = 5;
   double channelTitleFontSize = 11;
   bool starting = false;
+  bool _didAutoLaunchFirstChannel = false;
+  final Map<String, List<Map<String, dynamic>>> _allPackageChannels = {};
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = '';
@@ -4627,9 +4636,9 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
       for (var offset = 0;; offset += 500) {
         final page = await AuthService.client
             .from('content_package_items')
-            .select('package_id,content_id')
+            .select('package_id,content_id,sort_order')
             .eq('content_type', 'channel')
-            .order('id')
+            .order('sort_order').order('id')
             .range(offset, offset + 499);
         allPackageLinks.addAll(
           page.map((row) => Map<String, dynamic>.from(row)),
@@ -4642,10 +4651,25 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
       }
       selectedPackageId = packages.isEmpty ? null : packages.first['id'].toString();
       await _loadChannels();
+      _allPackageChannels.clear();
+      final byId = {for (final channel in allChannels) channel['id'].toString(): channel};
+      for (final link in allPackageLinks) {
+        final packageId = link['package_id']?.toString() ?? '';
+        final channel = byId[link['content_id']?.toString() ?? ''];
+        if (packageId.isNotEmpty && channel != null) {
+          _allPackageChannels.putIfAbsent(packageId, () => <Map<String, dynamic>>[]).add(channel);
+        }
+      }
     } catch (e) {
       error = e.toString();
     }
     if (mounted) setState(() => loading = false);
+    if (mounted && !_didAutoLaunchFirstChannel && channels.isNotEmpty) {
+      _didAutoLaunchFirstChannel = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !starting && channels.isNotEmpty) _playChannel(channels.first, cinemaMode: true);
+      });
+    }
   }
 
   Future<void> _loadChannels() async {
@@ -4947,7 +4971,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
     }
   }
 
-  Future<void> _playChannel(Map<String, dynamic> channel) async {
+  Future<void> _playChannel(Map<String, dynamic> channel, {bool cinemaMode = false}) async {
     if (starting) return;
     setState(() => starting = true);
     try {
@@ -5024,13 +5048,18 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
             contentType: 'channel',
             contentId: id,
             channelQueue: List<Map<String, dynamic>>.from(channels),
-            channelIndex: channels.indexWhere(
-              (item) => valueOf(item['id']) == id,
-            ),
+            channelIndex: channels.indexWhere((item) => valueOf(item['id']) == id),
+            liveTvCinemaMode: cinemaMode,
+            livePackages: List<Map<String, dynamic>>.from(packages),
+            livePackageChannels: _allPackageChannels,
+            livePackageId: selectedPackageId ?? '',
             embedded: false,
           ),
         ),
       );
+      if (cinemaMode && mounted) {
+        Navigator.of(context).maybePop();
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تعذر تشغيل القناة: $e')),
@@ -5160,8 +5189,25 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   }
 
   @override
-  @override
   Widget build(BuildContext context) {
+    if (widget.cinemaLaunch && (loading || starting)) {
+      return const Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: Color(0xFFD6AC55)),
+              SizedBox(height: 14),
+              Text('جاري تجهيز البث المباشر...', style: TextStyle(color: Colors.white70, fontSize: 14)),
+            ],
+          ),
+        ),
+      );
+    }
+    if (loading || starting) {
+      return const ColoredBox(color: Colors.black);
+    }
     return Directionality(
       textDirection: appLocaleNotifier.value.languageCode == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: Container(
@@ -5363,6 +5409,10 @@ class ShamFlixPlayerPage extends StatefulWidget {
   final int episodeIndex;
   final List<Map<String, dynamic>> channelQueue;
   final int channelIndex;
+  final bool liveTvCinemaMode;
+  final List<Map<String, dynamic>> livePackages;
+  final Map<String, List<Map<String, dynamic>>> livePackageChannels;
+  final String livePackageId;
   final bool embedded;
   final VoidCallback? onClose;
   final Map<String, String> headers;
@@ -5380,6 +5430,10 @@ class ShamFlixPlayerPage extends StatefulWidget {
     this.episodeIndex = -1,
     this.channelQueue = const [],
     this.channelIndex = -1,
+    this.liveTvCinemaMode = false,
+    this.livePackages = const [],
+    this.livePackageChannels = const {},
+    this.livePackageId = '',
     this.embedded = false,
     this.onClose,
     this.headers = const {},
@@ -5411,6 +5465,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   late int currentServerIndex;
   late List<Map<String, dynamic>> _runtimeServers;
   late int _currentChannelIndex;
+  late List<Map<String, dynamic>> _liveChannelQueue;
+  late List<Map<String, dynamic>> _livePackages;
+  late Map<String, List<Map<String, dynamic>>> _livePackageChannels;
+  late String _selectedLivePackageId;
   String _currentChannelTitle = '';
   String _currentChannelId = '';
   List<Map<String, dynamic>> _channelOverlayItems = [];
@@ -5418,6 +5476,11 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   double _channelListWidth = 300;
   double _channelListHeightFactor = 0.88;
   double _channelListFontSize = 14;
+  double _channelListOpacity = 0.95;
+  final Set<String> _favoriteLiveChannelIds = <String>{};
+  final Set<String> _hiddenLiveChannelIds = <String>{};
+  final Set<String> _hiddenLivePackageIds = <String>{};
+  String _channelSearchQuery = '';
   final Set<int> _failedServers = <int>{};
   bool _failoverInProgress = false;
   bool _sourceRefreshAttempted = false;
@@ -5443,6 +5506,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     super.initState();
     _runtimeServers = widget.servers.map((server) => Map<String, dynamic>.from(server)).toList();
     _currentChannelIndex = widget.channelIndex;
+    _liveChannelQueue = widget.channelQueue.map((e) => Map<String, dynamic>.from(e)).toList();
+    _livePackages = widget.livePackages.map((e) => Map<String, dynamic>.from(e)).toList();
+    _livePackageChannels = widget.livePackageChannels.map((key, value) => MapEntry(key, value.map((e) => Map<String, dynamic>.from(e)).toList()));
+    _selectedLivePackageId = widget.livePackageId;
     _currentChannelTitle = widget.title;
     _currentChannelId = widget.contentType == 'channel' ? widget.contentId : '';
     currentServerIndex = _runtimeServers.isEmpty
@@ -5451,6 +5518,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     player = Player();
     controller = VideoController(player);
     landscape = !widget.embedded;
+    if (widget.liveTvCinemaMode) {
+      _channelListVisible = true;
+      videoFitMode = 2;
+    }
     if ((widget.contentType == 'movie' || widget.contentType == 'episode') &&
         !StreamSourceDetector.isDirectMediaUrl(widget.url)) {
       _embedFallbackUrl = widget.url;
@@ -5465,6 +5536,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     _tracksSubscription = player.stream.tracks.listen(_handleDashTracks);
     unawaited(_loadPlaybackWelcome());
     unawaited(_loadChannelListSettings());
+    unawaited(_loadLiveFavorites());
+    unawaited(_loadLiveHiddenItems());
     if (widget.contentType == 'channel') unawaited(_loadCurrentChannelOverlay());
     _open();
   }
@@ -5490,13 +5563,168 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
           channelId: _currentChannelId,
           channelTitle: _currentChannelTitle,
           channelIsPublished: _currentChannelIndex >= 0 &&
-              _currentChannelIndex < widget.channelQueue.length &&
-              widget.channelQueue[_currentChannelIndex]['is_published'] == true,
+              _currentChannelIndex < _liveChannelQueue.length &&
+              _liveChannelQueue[_currentChannelIndex]['is_published'] == true,
           onChannelPublicationChanged: () => channelRefreshNotifier.value++,
         ),
       ),
     );
     if (saved == true) await _loadCurrentChannelOverlay();
+  }
+
+  String get _liveFavoritesKey => 'shamflix_live_favorites_${AuthService.client.auth.currentUser?.id ?? 'guest'}';
+
+  Future<void> _loadLiveHiddenItems() async {
+    try {
+      final row = await AuthService.client.from('app_settings').select('setting_value')
+          .eq('setting_key', 'live_tv_hidden_items').maybeSingle();
+      final value = row?['setting_value'];
+      if (!mounted || value is! Map) return;
+      setState(() {
+        _hiddenLivePackageIds
+          ..clear()
+          ..addAll((value['packages'] as List? ?? const []).map((e) => e.toString()));
+        _hiddenLiveChannelIds
+          ..clear()
+          ..addAll((value['channels'] as List? ?? const []).map((e) => e.toString()));
+      });
+      if (!AuthService.isAdmin && _hiddenLivePackageIds.contains(_selectedLivePackageId)) {
+        for (final package in _livePackages) {
+          final packageId = valueOf(package['id']);
+          if (_hiddenLivePackageIds.contains(packageId)) continue;
+          final visibleChannels = (_livePackageChannels[packageId] ?? const <Map<String, dynamic>>[])
+              .where((channel) => !_hiddenLiveChannelIds.contains(valueOf(channel['id'])))
+              .toList();
+          if (visibleChannels.isEmpty) continue;
+          setState(() {
+            _selectedLivePackageId = packageId;
+            _liveChannelQueue = visibleChannels.map((e) => Map<String, dynamic>.from(e)).toList();
+          });
+          for (var attempt = 0; attempt < 60 && mounted && opening; attempt++) {
+            await Future.delayed(const Duration(milliseconds: 500));
+          }
+          if (!mounted) return;
+          await _selectChannelInPlayer(0);
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveLiveHiddenItems() async {
+    await AuthService.client.from('app_settings').upsert({
+      'setting_key': 'live_tv_hidden_items',
+      'setting_value': {
+        'packages': _hiddenLivePackageIds.toList(),
+        'channels': _hiddenLiveChannelIds.toList(),
+      },
+    }, onConflict: 'setting_key');
+  }
+
+  Future<void> _toggleLiveChannelHidden(Map<String, dynamic> channel) async {
+    final id = valueOf(channel['id']);
+    setState(() {
+      if (!_hiddenLiveChannelIds.add(id)) _hiddenLiveChannelIds.remove(id);
+    });
+    try { await _saveLiveHiddenItems(); _message(_hiddenLiveChannelIds.contains(id) ? 'تم إخفاء القناة عن المستخدمين' : 'تم إظهار القناة للمستخدمين'); }
+    catch (e) { _message('تعذر حفظ حالة إخفاء القناة: $e'); }
+  }
+
+  Future<void> _toggleLivePackageHidden(Map<String, dynamic> package) async {
+    final id = valueOf(package['id']);
+    setState(() {
+      if (!_hiddenLivePackageIds.add(id)) _hiddenLivePackageIds.remove(id);
+    });
+    try { await _saveLiveHiddenItems(); _message(_hiddenLivePackageIds.contains(id) ? 'تم إخفاء الباقة عن المستخدمين' : 'تم إظهار الباقة للمستخدمين'); }
+    catch (e) { _message('تعذر حفظ حالة إخفاء الباقة: $e'); }
+  }
+
+  Future<void> _loadLiveFavorites() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_liveFavoritesKey) ?? const <String>[];
+      if (!mounted) return;
+      setState(() {
+        _favoriteLiveChannelIds
+          ..clear()
+          ..addAll(saved);
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _toggleLiveFavorite(Map<String, dynamic> channel) async {
+    final id = valueOf(channel['id']).trim();
+    if (id.isEmpty) return;
+    final added = !_favoriteLiveChannelIds.contains(id);
+    setState(() {
+      if (added) {
+        _favoriteLiveChannelIds.add(id);
+      } else {
+        _favoriteLiveChannelIds.remove(id);
+      }
+    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_liveFavoritesKey, _favoriteLiveChannelIds.toList());
+    } catch (_) {
+      _message('تعذر حفظ المفضلة على هذا الجهاز');
+    }
+  }
+
+  List<Map<String, dynamic>> get _visibleLiveChannels {
+    final query = _channelSearchQuery.trim().toLowerCase();
+    final allChannels = _livePackageChannels.entries.expand((entry) =>
+        entry.value.map((channel) =>
+            <String, dynamic>{...channel, '_live_package_id': entry.key})).toList();
+    final source = query.isEmpty
+        ? <Map<String, dynamic>>[
+            ...allChannels.where((channel) =>
+                _favoriteLiveChannelIds.contains(valueOf(channel['id']))),
+            ..._liveChannelQueue,
+          ]
+        : allChannels;
+    final seen = <String>{};
+    final items = source.where((channel) {
+      final id = valueOf(channel['id']);
+      if (!seen.add(id)) return false;
+      final packageId = valueOf(channel['_live_package_id'], _selectedLivePackageId);
+      if (!AuthService.isAdmin &&
+          (_hiddenLiveChannelIds.contains(id) || _hiddenLivePackageIds.contains(packageId))) return false;
+      if (query.isEmpty) return true;
+      return valueOf(channel['name']).toLowerCase().contains(query);
+    }).toList();
+    items.sort((a, b) {
+      final aFav = _favoriteLiveChannelIds.contains(valueOf(a['id']));
+      final bFav = _favoriteLiveChannelIds.contains(valueOf(b['id']));
+      return aFav == bFav ? 0 : (aFav ? -1 : 1);
+    });
+    return items;
+  }
+
+  Future<void> _selectLiveChannelFromList(Map<String, dynamic> channel) async {
+    final packageId = valueOf(channel['_live_package_id'], _selectedLivePackageId);
+    if (packageId != _selectedLivePackageId) {
+      final channels = _livePackageChannels[packageId] ?? const <Map<String, dynamic>>[];
+      setState(() {
+        _selectedLivePackageId = packageId;
+        _liveChannelQueue = channels.map((e) => Map<String, dynamic>.from(e)).toList();
+      });
+    }
+    final index = _liveChannelQueue.indexWhere((item) => valueOf(item['id']) == valueOf(channel['id']));
+    if (index >= 0) await _selectChannelInPlayer(index);
+  }
+
+  Future<void> _showLiveChannelActionsFromList(Map<String, dynamic> channel) async {
+    final packageId = valueOf(channel['_live_package_id'], _selectedLivePackageId);
+    if (packageId != _selectedLivePackageId) {
+      final channels = _livePackageChannels[packageId] ?? const <Map<String, dynamic>>[];
+      setState(() {
+        _selectedLivePackageId = packageId;
+        _liveChannelQueue = channels.map((e) => Map<String, dynamic>.from(e)).toList();
+      });
+    }
+    final index = _liveChannelQueue.indexWhere((item) => valueOf(item['id']) == valueOf(channel['id']));
+    if (index >= 0) await _showLiveChannelActions(index);
   }
 
   Future<void> _loadChannelListSettings() async {
@@ -5513,6 +5741,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
           _channelListWidth = (double.tryParse(value['width']?.toString() ?? '') ?? 300).clamp(220, 420).toDouble();
           _channelListHeightFactor = (double.tryParse(value['height_factor']?.toString() ?? '') ?? 0.88).clamp(0.55, 0.95).toDouble();
           _channelListFontSize = (double.tryParse(value['font_size']?.toString() ?? '') ?? 14).clamp(11, 22).toDouble();
+          _channelListOpacity = (double.tryParse(value['opacity']?.toString() ?? '') ?? 0.95).clamp(0.35, 1).toDouble();
         });
       }
     } catch (_) {
@@ -6248,20 +6477,407 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     }
   }
 
+
+  Future<void> _addLivePackageFromPlayer() async {
+    if (!AuthService.isAdmin) return;
+    final name = await _askLiveText('اسم الباقة الجديدة', '');
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    try {
+      final nextOrder = _livePackages.isEmpty ? 0 : _livePackages.map((p) => (p['sort_order'] as num?)?.toInt() ?? 0).reduce((a,b) => a > b ? a : b) + 1;
+      final row = await AuthService.client.from('content_packages').insert({'name': name.trim(), 'content_type': 'channel', 'sort_order': nextOrder}).select('id,name,sort_order').single();
+      final package = Map<String,dynamic>.from(row);
+      if (!mounted) return;
+      setState(() { _livePackages.add(package); _livePackageChannels[valueOf(package['id'])] = []; _selectedLivePackageId = valueOf(package['id']); _liveChannelQueue = []; _currentChannelIndex = -1; });
+      _message('تمت إضافة الباقة');
+    } catch(e) { _message('تعذرت إضافة الباقة: $e'); }
+  }
+
+  Future<void> _addLiveChannelFromPlayer() async {
+    if (!AuthService.isAdmin) return;
+    if (_livePackages.isEmpty) { _message('أضف باقة أولاً'); return; }
+    final nameController = TextEditingController(), urlController = TextEditingController();
+    var packageId = _livePackages.any((p) => valueOf(p['id']) == _selectedLivePackageId) ? _selectedLivePackageId : valueOf(_livePackages.first['id']);
+    final result = await showDialog<Map<String,String>>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        backgroundColor: const Color(0xFF191919), title: const Text('إضافة قناة جديدة', style: TextStyle(color: Colors.white)),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: nameController, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'اسم القناة')),
+          TextField(controller: urlController, style: const TextStyle(color: Colors.white), keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'رابط البث')),
+          DropdownButtonFormField<String>(value: packageId, dropdownColor: const Color(0xFF252525), decoration: const InputDecoration(labelText: 'الباقة'),
+            items: _livePackages.map((p) => DropdownMenuItem(value: valueOf(p['id']), child: Text(valueOf(p['name']), style: const TextStyle(color: Colors.white)))).toList(),
+            onChanged: (v) { if (v != null) setDialogState(() => packageId = v); }),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('إلغاء')),
+          FilledButton(onPressed: () { final n=nameController.text.trim(), u=urlController.text.trim(); if(n.isEmpty || Uri.tryParse(u)?.hasScheme != true) return; Navigator.pop(dialogContext, {'name':n,'url':u,'packageId':packageId}); }, child: const Text('إضافة')),
+        ],
+      ),
+    ));
+    nameController.dispose(); urlController.dispose();
+    if (result == null || !mounted) return;
+    try {
+      final row = await AuthService.client.from('channels').insert({'name':result['name'],'stream_url':result['url'],'is_live':true,'is_published':true}).select().single();
+      final channel = Map<String,dynamic>.from(row), targetId = result['packageId']!;
+      final current = _livePackageChannels[targetId] ?? <Map<String,dynamic>>[];
+      await AuthService.client.from('content_package_items').insert({'content_type':'channel','package_id':targetId,'content_id':channel['id'],'sort_order':current.length});
+      await AuthService.client.from('playback_servers').insert({'channel_id':channel['id'],'server_name':'السيرفر 1','stream_url':result['url'],'sort_order':0,'is_active':true,'request_headers':<String,dynamic>{}});
+      if (!mounted) return;
+      setState(() { _livePackageChannels[targetId] = [...current,channel]; if (_selectedLivePackageId == targetId) _liveChannelQueue = List<Map<String,dynamic>>.from(_livePackageChannels[targetId]!); });
+      _message('تمت إضافة القناة إلى الباقة المحددة');
+    } catch(e) { _message('تعذرت إضافة القناة: $e'); }
+  }
+
+  Future<String?> _askLiveText(String title, String initial) async {
+    final c = TextEditingController(text: initial);
+    final result = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: const Color(0xFF191919),
+      title: Text(title, style: const TextStyle(color: Colors.white)),
+      content: TextField(controller: c, autofocus: true, style: const TextStyle(color: Colors.white)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('حفظ')),
+      ],
+    ));
+    c.dispose();
+    return result;
+  }
+
+  Future<void> _mergeLiveChannelIntoExisting(
+    Map<String, dynamic> sourceChannel,
+    Map<String, dynamic> targetChannel,
+  ) async {
+    final sourceId = valueOf(sourceChannel['id']);
+    final targetId = valueOf(targetChannel['id']);
+    final sourceServers = await AuthService.client
+        .from('playback_servers')
+        .select('id')
+        .eq('channel_id', sourceId);
+    if (sourceServers.isEmpty) {
+      final fallbackUrl = valueOf(sourceChannel['stream_url']).trim();
+      if (fallbackUrl.isNotEmpty) {
+        final targetServers = await AuthService.client
+            .from('playback_servers')
+            .select('sort_order')
+            .eq('channel_id', targetId)
+            .order('sort_order', ascending: false)
+            .limit(1);
+        final nextOrder = targetServers.isEmpty
+            ? 0
+            : ((targetServers.first['sort_order'] as num?)?.toInt() ?? 0) + 1;
+        await AuthService.client.from('playback_servers').insert({
+          'channel_id': targetId,
+          'server_name': 'سيرفر مدمج',
+          'stream_url': fallbackUrl,
+          'sort_order': nextOrder,
+          'is_active': true,
+          'request_headers': <String, dynamic>{},
+        });
+      }
+    } else {
+      await AuthService.client.from('playback_servers')
+          .update({'channel_id': targetId}).eq('channel_id', sourceId);
+    }
+    final oldLinks = await AuthService.client.from('content_package_items')
+        .select('package_id,sort_order')
+        .eq('content_type', 'channel').eq('content_id', sourceId);
+    for (final raw in oldLinks) {
+      final link = Map<String, dynamic>.from(raw);
+      final packageId = valueOf(link['package_id']);
+      final existingLink = await AuthService.client.from('content_package_items')
+          .select('id').eq('content_type', 'channel')
+          .eq('package_id', packageId).eq('content_id', targetId).maybeSingle();
+      if (existingLink == null) {
+        await AuthService.client.from('content_package_items').insert({
+          'content_type': 'channel',
+          'package_id': packageId,
+          'content_id': targetId,
+          'sort_order': link['sort_order'] ?? 0,
+        });
+      }
+    }
+    await AuthService.client.from('content_package_items').delete()
+        .eq('content_type', 'channel').eq('content_id', sourceId);
+    await AuthService.client.from('channels').update({'is_published': false}).eq('id', sourceId);
+    for (final packageChannels in _livePackageChannels.values) {
+      final hadSource = packageChannels.any((item) => valueOf(item['id']) == sourceId);
+      packageChannels.removeWhere((item) => valueOf(item['id']) == sourceId);
+      if (hadSource && !packageChannels.any((item) => valueOf(item['id']) == targetId)) {
+        packageChannels.add(Map<String, dynamic>.from(targetChannel));
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _liveChannelQueue.removeWhere((item) => valueOf(item['id']) == sourceId);
+        _favoriteLiveChannelIds.remove(sourceId);
+        _currentChannelIndex = _liveChannelQueue.indexWhere(
+          (item) => valueOf(item['id']) == _currentChannelId,
+        );
+      });
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_liveFavoritesKey, _favoriteLiveChannelIds.toList());
+  }
+
+  Future<void> _showLiveChannelActions(int index) async {
+    if (!AuthService.isAdmin || index < 0 || index >= _liveChannelQueue.length) return;
+    final channel = _liveChannelQueue[index];
+    final action = await showModalBottomSheet<String>(context: context, backgroundColor: const Color(0xFF191919),
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: const Text('تغيير اسم القناة', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'rename')),
+        ListTile(title: const Text('نقل إلى باقة أخرى', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'move')),
+        ListTile(title: const Text('رفع القناة للأعلى', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'up')),
+        ListTile(title: const Text('تنزيل القناة للأسفل', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'down')),
+        ListTile(leading: const Icon(Icons.dns_rounded, color: Colors.amber), title: const Text('إدارة السيرفرات', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'servers')),
+        ListTile(leading: Icon(_hiddenLiveChannelIds.contains(valueOf(channel['id'])) ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: gold), title: Text(_hiddenLiveChannelIds.contains(valueOf(channel['id'])) ? 'إظهار القناة للمستخدمين' : 'إخفاء القناة عن المستخدمين', style: const TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'toggle_hidden')),
+      ])));
+    if (action == null || !mounted) return;
+    final id = valueOf(channel['id']);
+    try {
+      if (action == 'toggle_hidden') {
+        await _toggleLiveChannelHidden(channel);
+        return;
+      } else if (action == 'servers') {
+        await _manageLiveChannelServers(channel);
+        return;
+      } else if (action == 'rename') {
+        final name = await _askLiveText('اسم القناة', valueOf(channel['name']));
+        if (name == null || name.isEmpty) return;
+        final duplicate = await AuthService.client.from('channels')
+            .select('id,name,stream_url,logo_url,category,is_live,is_published')
+            .eq('name', name).neq('id', id).limit(1).maybeSingle();
+        if (duplicate != null) {
+          final choice = await showDialog<String>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: const Color(0xFF191919),
+              title: const Text('الاسم موجود مسبقاً', style: TextStyle(color: Colors.white)),
+              content: Text('توجد قناة باسم «$name». كيف تريد المتابعة؟',
+                  style: const TextStyle(color: Colors.white70)),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, 'separate'),
+                    child: const Text('إبقاء قناة مستقلة')),
+                ElevatedButton(onPressed: () => Navigator.pop(ctx, 'merge'),
+                    child: const Text('دمج كسيرفر إضافي')),
+              ],
+            ),
+          );
+          if (choice == null) return;
+          if (choice == 'merge') {
+            await _mergeLiveChannelIntoExisting(channel, Map<String, dynamic>.from(duplicate));
+            _message('تم دمج روابط القناة مع القناة الموجودة');
+            return;
+          }
+        }
+        await AuthService.client.from('channels').update({'name': name}).eq('id', id);
+        channel['name'] = name;
+        for (final packageChannels in _livePackageChannels.values) {
+          for (final item in packageChannels) {
+            if (valueOf(item['id']) == id) item['name'] = name;
+          }
+        }
+        if (_currentChannelId == id) _currentChannelTitle = name;
+      } else if (action == 'move') {
+        final targets = _livePackages.where((p) => valueOf(p['id']) != _selectedLivePackageId).toList();
+        if (targets.isEmpty) { _message('لا توجد باقات أخرى'); return; }
+        final target = await showDialog<Map<String,dynamic>>(context: context, builder: (ctx) => SimpleDialog(
+          backgroundColor: const Color(0xFF191919), title: const Text('اختر الباقة', style: TextStyle(color: Colors.white)),
+          children: targets.map((p) => SimpleDialogOption(onPressed: () => Navigator.pop(ctx,p),
+            child: Text(valueOf(p['name']), style: const TextStyle(color: Colors.white)))).toList()));
+        if (target == null) return;
+        final targetId = valueOf(target['id']);
+        final targetChannels = _livePackageChannels[targetId] ?? <Map<String,dynamic>>[];
+        if (targetChannels.any((c) => valueOf(c['id']) == id)) { _message('القناة موجودة في الباقة مسبقاً'); return; }
+        await AuthService.client.from('content_package_items').delete()
+          .eq('content_type','channel').eq('package_id',_selectedLivePackageId).eq('content_id',id);
+        await AuthService.client.from('content_package_items').insert({
+          'content_type':'channel','package_id':targetId,'content_id':id,'sort_order':targetChannels.length,
+        });
+        _livePackageChannels[_selectedLivePackageId]?.removeWhere((c) => valueOf(c['id']) == id);
+        _livePackageChannels.putIfAbsent(targetId, () => <Map<String,dynamic>>[]).add(Map<String,dynamic>.from(channel));
+        if (mounted) setState(() {
+          _liveChannelQueue.removeWhere((c) => valueOf(c['id']) == id);
+          if (_currentChannelId == id) {
+            _currentChannelIndex = -1;
+          } else if (_currentChannelIndex > index) {
+            _currentChannelIndex--;
+          }
+        });
+        _message('تم نقل القناة مع الحفاظ على روابط السيرفرات');
+        return;
+      } else {
+        final next = action == 'up' ? index - 1 : index + 1;
+        if (next < 0 || next >= _liveChannelQueue.length) return;
+        final other = _liveChannelQueue[next];
+        final rows = await AuthService.client.from('content_package_items').select('id,content_id,sort_order')
+          .eq('content_type','channel').eq('package_id',_selectedLivePackageId)
+          .inFilter('content_id',[id,valueOf(other['id'])]);
+        if (rows.length != 2) throw StateError('تعذر قراءة ترتيب القنوات');
+        final a = rows.firstWhere((r) => valueOf(r['content_id']) == id);
+        final b = rows.firstWhere((r) => valueOf(r['content_id']) == valueOf(other['id']));
+        await AuthService.client.from('content_package_items').update({'sort_order':b['sort_order']}).eq('id',a['id']);
+        await AuthService.client.from('content_package_items').update({'sort_order':a['sort_order']}).eq('id',b['id']);
+        final updated = List<Map<String,dynamic>>.from(_liveChannelQueue);
+        updated[index] = other; updated[next] = channel;
+        if (mounted) setState(() => _liveChannelQueue = updated);
+        return;
+      }
+      if (mounted) setState(() {});
+      _message('تم حفظ تعديل القناة');
+    } catch (e) { _message('تعذر تعديل القناة: $e'); }
+  }
+
+  Future<void> _manageLiveChannelServers(Map<String, dynamic> channel) async {
+    if (!AuthService.isAdmin) return;
+    final channelId = valueOf(channel['id']);
+    Future<List<Map<String, dynamic>>> loadServers() async {
+      final rows = await AuthService.client.from('playback_servers')
+          .select('id,server_name,stream_url,is_active,sort_order')
+          .eq('channel_id', channelId).order('sort_order');
+      return rows.map((row) => Map<String, dynamic>.from(row)).toList();
+    }
+    Future<void> editServer([Map<String, dynamic>? server]) async {
+      final name = TextEditingController(text: valueOf(server?['server_name'], 'السيرفر'));
+      final url = TextEditingController(text: valueOf(server?['stream_url']));
+      final result = await showDialog<Map<String, String>>(context: context, builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF191919),
+        title: Text(server == null ? 'إضافة سيرفر' : 'تعديل السيرفر', style: const TextStyle(color: Colors.white)),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'اسم السيرفر')),
+          TextField(controller: url, style: const TextStyle(color: Colors.white), keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'رابط البث')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () {
+            final n = name.text.trim(), u = url.text.trim();
+            if (n.isEmpty || Uri.tryParse(u)?.hasScheme != true) return;
+            Navigator.pop(ctx, {'name': n, 'url': u});
+          }, child: const Text('حفظ')),
+        ],
+      ));
+      name.dispose(); url.dispose();
+      if (result == null) return;
+      if (server == null) {
+        final existing = await loadServers();
+        await AuthService.client.from('playback_servers').insert({
+          'channel_id': channelId, 'server_name': result['name'], 'stream_url': result['url'],
+          'sort_order': existing.length, 'is_active': true, 'request_headers': <String, dynamic>{},
+        });
+      } else {
+        await AuthService.client.from('playback_servers').update({
+          'server_name': result['name'], 'stream_url': result['url'],
+        }).eq('id', server['id']);
+      }
+    }
+    while (mounted) {
+      final servers = await loadServers();
+      if (!mounted) return;
+      final action = await showModalBottomSheet<String>(context: context, backgroundColor: const Color(0xFF191919),
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Padding(padding: EdgeInsets.all(16), child: Text('سيرفرات القناة', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold))),
+            if (servers.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد سيرفرات مضافة', style: TextStyle(color: Colors.white70))),
+            ...servers.map((server) => ListTile(
+              leading: Icon(Icons.dns_rounded, color: server['is_active'] == false ? Colors.white38 : Colors.amber),
+              title: Text(valueOf(server['server_name']), style: const TextStyle(color: Colors.white)),
+              subtitle: Text(valueOf(server['stream_url']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54)),
+              trailing: PopupMenuButton<String>(color: const Color(0xFF252525), onSelected: (v) async {
+                if (v == 'edit') { await editServer(server); }
+                if (v == 'delete') {
+                  final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+                    backgroundColor: const Color(0xFF191919), title: const Text('حذف السيرفر؟', style: TextStyle(color: Colors.white)),
+                    content: const Text('سيتم حذف رابط هذا السيرفر فقط، ولن تتأثر القناة أو السيرفرات الأخرى.', style: TextStyle(color: Colors.white70)),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+                    ],
+                  ));
+                  if (ok == true) await AuthService.client.from('playback_servers').delete().eq('id', server['id']);
+                }
+                if (mounted) setState(() {});
+              }, itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('تعديل')),
+                PopupMenuItem(value: 'delete', child: Text('حذف')),
+              ]),
+            )),
+            ListTile(leading: const Icon(Icons.add_circle_outline, color: Colors.amber),
+              title: const Text('إضافة سيرفر جديد', style: TextStyle(color: Colors.amber)),
+              onTap: () => Navigator.pop(ctx, 'add')),
+            ListTile(title: const Text('إغلاق', style: TextStyle(color: Colors.white70)), onTap: () => Navigator.pop(ctx, 'close')),
+          ]),
+        )));
+      if (action == null || action == 'close') return;
+      if (action == 'add') await editServer();
+    }
+  }
+
+  Future<void> _showLivePackageActions(Map<String,dynamic> package) async {
+    if (!AuthService.isAdmin) return;
+    final action = await showModalBottomSheet<String>(context: context, backgroundColor: const Color(0xFF191919),
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: const Text('تغيير اسم الباقة', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'rename')),
+        ListTile(title: const Text('رفع الباقة للأعلى', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'up')),
+        ListTile(title: const Text('تنزيل الباقة للأسفل', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'down')),
+        ListTile(leading: Icon(_hiddenLivePackageIds.contains(valueOf(package['id'])) ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: gold), title: Text(_hiddenLivePackageIds.contains(valueOf(package['id'])) ? 'إظهار الباقة للمستخدمين' : 'إخفاء الباقة عن المستخدمين', style: const TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'toggle_hidden')),
+      ])));
+    if (action == null || !mounted) return;
+    final id = valueOf(package['id']);
+    try {
+      if (action == 'toggle_hidden') {
+        await _toggleLivePackageHidden(package);
+        return;
+      } else if (action == 'rename') {
+        final name = await _askLiveText('اسم الباقة', valueOf(package['name']));
+        if (name == null || name.isEmpty) return;
+        await AuthService.client.from('content_packages').update({'name':name}).eq('id',id);
+        package['name'] = name;
+      } else {
+        final current = _livePackages.indexWhere((p) => valueOf(p['id']) == id);
+        final next = action == 'up' ? current - 1 : current + 1;
+        if (current < 0 || next < 0 || next >= _livePackages.length) return;
+        final other = _livePackages[next];
+        final previousOrder = package['sort_order'];
+        await AuthService.client.from('content_packages').update({'sort_order':other['sort_order']}).eq('id',id);
+        await AuthService.client.from('content_packages').update({'sort_order':previousOrder}).eq('id',valueOf(other['id']));
+        package['sort_order'] = other['sort_order'];
+        other['sort_order'] = previousOrder;
+        final updated = List<Map<String,dynamic>>.from(_livePackages);
+        updated[current] = other; updated[next] = package; _livePackages = updated;
+      }
+      if (mounted) setState(() {});
+      _message('تم حفظ تعديل الباقة');
+    } catch (e) { _message('تعذر تعديل الباقة: $e'); }
+  }
+
+  Future<void> _selectLivePackageInPlayer(String packageId) async {
+    if (!AuthService.isAdmin && _hiddenLivePackageIds.contains(packageId)) return;
+    final nextChannels = (_livePackageChannels[packageId] ?? const <Map<String, dynamic>>[])
+        .where((channel) => AuthService.isAdmin || !_hiddenLiveChannelIds.contains(valueOf(channel['id'])))
+        .toList();
+    if (nextChannels.isEmpty) return;
+    setState(() {
+      _selectedLivePackageId = packageId;
+      _liveChannelQueue = nextChannels.map((e) => Map<String, dynamic>.from(e)).toList();
+      _currentChannelIndex = -1;
+    });
+    await _selectChannelInPlayer(0);
+  }
+
   Future<void> _selectChannelInPlayer(int index) async {
-    if (index < 0 || index >= widget.channelQueue.length) return;
-    if (index == _currentChannelIndex) {
-      setState(() => _channelListVisible = false);
+    if (index < 0 || index >= _liveChannelQueue.length) return;
+    if (_currentChannelId == valueOf(_liveChannelQueue[index]['id'])) {
+      setState(() => _channelListVisible = widget.liveTvCinemaMode);
       return;
     }
 
-    final channel = widget.channelQueue[index];
+    final channel = _liveChannelQueue[index];
     final id = valueOf(channel['id']).trim();
     if (id.isEmpty) return;
 
     controlsTimer?.cancel();
     setState(() {
-      _channelListVisible = false;
+      _channelListVisible = widget.liveTvCinemaMode;
       opening = true;
       error = null;
       controlsVisible = true;
@@ -6307,16 +6923,36 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       _failedServers.clear();
       _sourceRefreshAttempted = false;
       _serverHealthCheckedKeys.clear();
-      _currentPlaybackUrl = nextUrl;
-      _qualityMasterUrl = nextUrl;
-      _qualityMasterServerIndex = currentServerIndex;
       _selectedQualityVariant = null;
       _qualityVariants = const [];
       _dashQualityTracks = const [];
 
-      await player.open(
-        Media(nextUrl, httpHeaders: _headersForServer(currentServerIndex)),
-      ).timeout(const Duration(seconds: 25));
+      var opened = false;
+      _failoverInProgress = true;
+      for (var attempt = 0; attempt < _runtimeServers.length; attempt++) {
+        final candidateIndex = (selectedIndex + attempt) % _runtimeServers.length;
+        final candidateUrl = valueOf(_runtimeServers[candidateIndex]['stream_url']).trim();
+        if (candidateUrl.isEmpty || !StreamSourceDetector.isDirectMediaUrl(candidateUrl)) {
+          _failedServers.add(candidateIndex);
+          continue;
+        }
+        try {
+          currentServerIndex = candidateIndex;
+          await player.open(
+            Media(candidateUrl, httpHeaders: _headersForServer(candidateIndex)),
+          ).timeout(const Duration(seconds: 25));
+          nextUrl = candidateUrl;
+          opened = true;
+          break;
+        } catch (_) {
+          _failedServers.add(candidateIndex);
+        }
+      }
+      _failoverInProgress = false;
+      if (!opened) throw StateError('تعذر تشغيل جميع سيرفرات القناة');
+      _currentPlaybackUrl = nextUrl;
+      _qualityMasterUrl = nextUrl;
+      _qualityMasterServerIndex = currentServerIndex;
       if (!mounted) return;
       await _savePreferredServer();
       unawaited(_loadCurrentChannelOverlay());
@@ -6328,7 +6964,12 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       _showControls();
       unawaited(_loadHlsQualityVariants());
     } catch (e) {
+      _failoverInProgress = false;
       if (!mounted) return;
+      if (widget.liveTvCinemaMode && _liveChannelQueue.isNotEmpty) {
+        final movedToNext = await _playNextChannelAfterFailure();
+        if (movedToNext || !mounted) return;
+      }
       setState(() {
         opening = false;
         error = null;
@@ -6345,8 +6986,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   }
 
   Future<bool> _playNextChannelAfterFailure() async {
-    if (widget.channelQueue.isEmpty || _currentChannelIndex < 0 ||
-        _currentChannelIndex >= widget.channelQueue.length - 1) {
+    if (_liveChannelQueue.isEmpty || _currentChannelIndex < 0 ||
+        _currentChannelIndex >= _liveChannelQueue.length - 1) {
       return false;
     }
 
@@ -6362,10 +7003,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     }
 
     for (var nextIndex = _currentChannelIndex + 1;
-        nextIndex < widget.channelQueue.length;
+        nextIndex < _liveChannelQueue.length;
         nextIndex++) {
       if (!mounted) return false;
-      final channel = widget.channelQueue[nextIndex];
+      final channel = _liveChannelQueue[nextIndex];
       final id = valueOf(channel['id']).trim();
       if (id.isEmpty) continue;
 
@@ -6599,7 +7240,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       }
     }
 
-    if (widget.channelQueue.isNotEmpty) {
+    if (_liveChannelQueue.isNotEmpty) {
       _failoverInProgress = true;
       final moved = await _playNextChannelAfterFailure();
       _failoverInProgress = false;
@@ -6702,6 +7343,11 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   }
 
   void _toggleControls() {
+    if (widget.liveTvCinemaMode) {
+      setState(() => _channelListVisible = !_channelListVisible);
+      if (_channelListVisible) _showControls();
+      return;
+    }
     if (controlsLocked) {
       setState(() => controlsVisible = true);
       return;
@@ -7289,85 +7935,75 @@ void _toggleControlsLock() {
                             child: SafeArea(
                               child: Column(
                                 children: [
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                                    child: Row(
+                                  SizedBox(
+                                    height: 50,
+                                    child: Stack(
                                       children: [
-                                        _controlButton(
-                                          icon: widget.embedded ? Icons.close_rounded : Icons.arrow_back_rounded,
-                                          size: 22,
-                                          onTap: widget.embedded ? (widget.onClose ?? () {}) : () => Navigator.pop(context),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                _currentChannelTitle,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              Text(
-                                                'SHAM FLIX PLAYER',
-                                                style: TextStyle(
-                                                  color: gold,
-                                                  fontSize: 9,
-                                                  letterSpacing: 2,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        if (widget.contentType == 'channel' && AuthService.isAdmin)
-                                          IconButton(
-                                            tooltip: 'تعديل طبقات البث لهذه القناة',
-                                            onPressed: _editCurrentChannelOverlay,
-                                            icon: Icon(Icons.layers_rounded, color: gold, size: 22),
-                                          ),
-                                        if (widget.channelQueue.isNotEmpty)
-                                          Padding(
-                                            padding: const EdgeInsets.only(right: 6),
-                                            child: InkWell(
-                                              borderRadius: BorderRadius.circular(22),
-                                              onTap: () {
+                                        if (_liveChannelQueue.isNotEmpty)
+                                          Positioned(
+                                            left: 2, top: 0, bottom: 0,
+                                            child: IconButton(
+                                              tooltip: 'قائمة الباقات والقنوات',
+                                              onPressed: () {
                                                 setState(() => _channelListVisible = !_channelListVisible);
                                                 if (_channelListVisible) _showControls();
                                               },
-                                              child: Padding(
-                                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                                                child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    const Icon(Icons.video_library_rounded, color: Color(0xFFD6AC55), size: 22),
-                                                    const SizedBox(width: 6),
-                                                    const Text('القنوات', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-                                                  ],
-                                                ),
+                                              icon: Icon(
+                                                _channelListVisible ? Icons.menu_open_rounded : Icons.menu_rounded,
+                                                color: gold, size: 27,
                                               ),
                                             ),
                                           ),
                                         if (_runtimeServers.length > 1)
-                                          SizedBox(
-                                            width: 150,
-                                            height: 42,
-                                            child: SingleChildScrollView(
-                                              scrollDirection: Axis.horizontal,
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  for (int index = 0; index < _runtimeServers.length; index++)
-                                                    _serverButton(index),
-                                                ],
+                                          Positioned.fill(
+                                            child: Center(
+                                              child: ConstrainedBox(
+                                                constraints: const BoxConstraints(maxWidth: 250),
+                                                child: SingleChildScrollView(
+                                                  scrollDirection: Axis.horizontal,
+                                                  child: Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      for (int index = 0; index < _runtimeServers.length; index++)
+                                                        _serverButton(index),
+                                                    ],
+                                                  ),
+                                                ),
                                               ),
                                             ),
                                           ),
+                                        Positioned(
+                                          right: 0, top: 0, bottom: 0,
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              _controlButton(
+                                                icon: widget.embedded ? Icons.close_rounded : Icons.arrow_back_rounded,
+                                                size: 22,
+                                                onTap: widget.embedded ? (widget.onClose ?? () {}) : () => Navigator.pop(context),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              SizedBox(
+                                                width: 150,
+                                                child: Column(
+                                                  mainAxisAlignment: MainAxisAlignment.center,
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(_currentChannelTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                                      style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                                                    Text('SHAM FLIX PLAYER', style: TextStyle(color: gold, fontSize: 9, letterSpacing: 2, fontWeight: FontWeight.w700)),
+                                                  ],
+                                                ),
+                                              ),
+                                              if (widget.contentType == 'channel' && AuthService.isAdmin)
+                                                IconButton(
+                                                  tooltip: 'تعديل طبقات البث لهذه القناة',
+                                                  onPressed: _editCurrentChannelOverlay,
+                                                  icon: Icon(Icons.layers_rounded, color: gold, size: 22),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -7597,7 +8233,7 @@ void _toggleControlsLock() {
                           ),
                         ),
                       ),
-                    if (_channelListVisible && widget.channelQueue.isNotEmpty)
+                    if (_channelListVisible && _liveChannelQueue.isNotEmpty)
                       Positioned.fill(
                         child: GestureDetector(
                           onTap: () => setState(() => _channelListVisible = false),
@@ -7607,7 +8243,7 @@ void _toggleControlsLock() {
                     AnimatedPositioned(
                       duration: const Duration(milliseconds: 220),
                       curve: Curves.easeOutCubic,
-                      left: _channelListVisible && widget.channelQueue.isNotEmpty
+                      left: _channelListVisible && _liveChannelQueue.isNotEmpty
                           ? 0
                           : -MediaQuery.sizeOf(context).width,
                       top: _channelListVisible
@@ -7616,11 +8252,11 @@ void _toggleControlsLock() {
                       bottom: _channelListVisible
                           ? MediaQuery.sizeOf(context).height * (1 - _channelListHeightFactor) / 2
                           : 0,
-                      width: _channelListWidth.clamp(220.0, MediaQuery.sizeOf(context).width * 0.92).toDouble(),
+                      width: (widget.liveTvCinemaMode ? _channelListWidth * 1.6 : _channelListWidth).clamp(220.0, MediaQuery.sizeOf(context).width * 0.92).toDouble(),
                       child: IgnorePointer(
-                        ignoring: !_channelListVisible || widget.channelQueue.isEmpty,
+                        ignoring: !_channelListVisible || _liveChannelQueue.isEmpty,
                         child: Material(
-                          color: const Color(0xF20D0D0D),
+                          color: Color.fromRGBO(13, 13, 13, _channelListOpacity),
                           elevation: 18,
                           child: SafeArea(
                             child: Column(
@@ -7641,6 +8277,16 @@ void _toggleControlsLock() {
                                           ),
                                         ),
                                       ),
+                                      if (AuthService.isAdmin)
+                                        PopupMenuButton<String>(
+                                          tooltip: 'إضافة', color: const Color(0xFF202020),
+                                          icon: Icon(Icons.add_circle_outline_rounded, color: gold),
+                                          onSelected: (value) { if (value == 'package') _addLivePackageFromPlayer(); if (value == 'channel') _addLiveChannelFromPlayer(); },
+                                          itemBuilder: (_) => const [
+                                            PopupMenuItem(value: 'package', child: Text('إضافة باقة', style: TextStyle(color: Colors.white))),
+                                            PopupMenuItem(value: 'channel', child: Text('إضافة قناة', style: TextStyle(color: Colors.white))),
+                                          ],
+                                        ),
                                       IconButton(
                                         tooltip: appText('إغلاق', 'Close', 'Kapat'),
                                         onPressed: () => setState(() => _channelListVisible = false),
@@ -7650,19 +8296,70 @@ void _toggleControlsLock() {
                                   ),
                                 ),
                                 Divider(height: 1, color: gold.withOpacity(0.35)),
-                                Expanded(
-                                  child: ListView.separated(
-                                    padding: const EdgeInsets.symmetric(vertical: 8),
-                                    itemCount: widget.channelQueue.length,
-                                    separatorBuilder: (_, __) => const Divider(
-                                      height: 1,
-                                      indent: 14,
-                                      endIndent: 14,
-                                      color: Colors.white10,
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+                                  child: TextField(
+                                    onChanged: (value) => setState(() => _channelSearchQuery = value),
+                                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                                    decoration: InputDecoration(
+                                      hintText: 'ابحث عن قناة ضمن جميع الباقات...',
+                                      hintStyle: const TextStyle(color: Colors.white54, fontSize: 12),
+                                      prefixIcon: Icon(Icons.search_rounded, color: gold, size: 20),
+                                      isDense: true,
+                                      filled: true,
+                                      fillColor: Colors.white.withOpacity(0.07),
+                                      contentPadding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+                                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: BorderSide.none),
                                     ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Row(
+                                    textDirection: TextDirection.ltr,
+                                    children: [
+                                      if (widget.liveTvCinemaMode && _livePackages.isNotEmpty)
+                                        SizedBox(
+                                          width: 132,
+                                          child: ListView(
+                                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
+                                            children: _livePackages.where((package) => AuthService.isAdmin || !_hiddenLivePackageIds.contains(valueOf(package['id']))).map((package) {
+                                              final packageId = package['id']?.toString() ?? '';
+                                              final activePackage = packageId == _selectedLivePackageId;
+                                              return Padding(
+                                                padding: const EdgeInsets.only(bottom: 6),
+                                                child: Material(
+                                                  color: activePackage ? gold.withOpacity(0.22) : Colors.white.withOpacity(0.04),
+                                                  borderRadius: BorderRadius.circular(7),
+                                                  child: InkWell(
+                                                    onTap: () => _selectLivePackageInPlayer(packageId),
+                                                    onLongPress: AuthService.isAdmin ? () => _showLivePackageActions(package) : null,
+                                                    child: Padding(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+                                                      child: Row(
+                                                        children: [
+                                                          Expanded(child: Text(package['name']?.toString() ?? 'باقة', maxLines: 2, overflow: TextOverflow.ellipsis,
+                                                            style: TextStyle(color: activePackage ? gold : Colors.white, fontSize: 11, fontWeight: activePackage ? FontWeight.bold : FontWeight.normal))),
+                                                          if (AuthService.isAdmin && _hiddenLivePackageIds.contains(packageId))
+                                                            const Icon(Icons.visibility_off_rounded, color: Colors.orangeAccent, size: 14),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              );
+                                            }).toList(),
+                                          ),
+                                        ),
+                                      if (widget.liveTvCinemaMode)
+                                        VerticalDivider(width: 1, color: gold.withOpacity(0.3)),
+                                      Expanded(
+                                        child: ListView.separated(
+                                          padding: const EdgeInsets.symmetric(vertical: 2),
+                                          itemCount: _visibleLiveChannels.length,
+                                    separatorBuilder: (_, __) => const SizedBox.shrink(),
                                     itemBuilder: (context, index) {
-                                      final channel = widget.channelQueue[index];
-                                      final active = index == _currentChannelIndex;
+                                      final channel = _visibleLiveChannels[index];
+                                      final active = valueOf(channel['id']) == _currentChannelId;
                                       final channelName = valueOf(
                                         channel['name'],
                                         appText('قناة ${index + 1}', 'Channel ${index + 1}', 'Kanal ${index + 1}'),
@@ -7670,9 +8367,10 @@ void _toggleControlsLock() {
                                       return Material(
                                         color: active ? gold.withOpacity(0.16) : Colors.transparent,
                                         child: InkWell(
-                                          onTap: () => _selectChannelInPlayer(index),
+                                          onTap: () => _selectLiveChannelFromList(channel),
+                                          onLongPress: AuthService.isAdmin ? () => _showLiveChannelActionsFromList(channel) : null,
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                                             child: Row(
                                               children: [
                                                 if (active)
@@ -7692,6 +8390,18 @@ void _toggleControlsLock() {
                                                     ),
                                                   ),
                                                 ),
+                                                IconButton(
+                                                  tooltip: _favoriteLiveChannelIds.contains(valueOf(channel['id'])) ? 'إزالة من المفضلة' : 'إضافة للمفضلة',
+                                                  visualDensity: VisualDensity.compact,
+                                                  onPressed: () => _toggleLiveFavorite(channel),
+                                                  icon: Icon(
+                                                    _favoriteLiveChannelIds.contains(valueOf(channel['id'])) ? Icons.star_rounded : Icons.star_border_rounded,
+                                                    color: gold,
+                                                    size: 19,
+                                                  ),
+                                                ),
+                                                if (AuthService.isAdmin && _hiddenLiveChannelIds.contains(valueOf(channel['id'])))
+                                                  const Icon(Icons.visibility_off_rounded, color: Colors.orangeAccent, size: 15),
                                                 if (active)
                                                   Container(
                                                     width: 6,
@@ -7703,7 +8413,10 @@ void _toggleControlsLock() {
                                           ),
                                         ),
                                       );
-                                    },
+                                          },
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
