@@ -7475,85 +7475,75 @@ void _toggleControlsLock() {
                             child: SafeArea(
                               child: Column(
                                 children: [
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                                    child: Row(
+                                  SizedBox(
+                                    height: 50,
+                                    child: Stack(
                                       children: [
-                                        _controlButton(
-                                          icon: widget.embedded ? Icons.close_rounded : Icons.arrow_back_rounded,
-                                          size: 22,
-                                          onTap: widget.embedded ? (widget.onClose ?? () {}) : () => Navigator.pop(context),
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                _currentChannelTitle,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              Text(
-                                                'SHAM FLIX PLAYER',
-                                                style: TextStyle(
-                                                  color: gold,
-                                                  fontSize: 9,
-                                                  letterSpacing: 2,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        if (widget.contentType == 'channel' && AuthService.isAdmin)
-                                          IconButton(
-                                            tooltip: 'تعديل طبقات البث لهذه القناة',
-                                            onPressed: _editCurrentChannelOverlay,
-                                            icon: Icon(Icons.layers_rounded, color: gold, size: 22),
-                                          ),
                                         if (_liveChannelQueue.isNotEmpty)
-                                          Padding(
-                                            padding: const EdgeInsets.only(right: 6),
-                                            child: InkWell(
-                                              borderRadius: BorderRadius.circular(22),
-                                              onTap: () {
+                                          Positioned(
+                                            left: 2, top: 0, bottom: 0,
+                                            child: IconButton(
+                                              tooltip: 'قائمة الباقات والقنوات',
+                                              onPressed: () {
                                                 setState(() => _channelListVisible = !_channelListVisible);
                                                 if (_channelListVisible) _showControls();
                                               },
-                                              child: Padding(
-                                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                                                child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    const Icon(Icons.video_library_rounded, color: Color(0xFFD6AC55), size: 22),
-                                                    const SizedBox(width: 6),
-                                                    const Text('القنوات', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-                                                  ],
-                                                ),
+                                              icon: Icon(
+                                                _channelListVisible ? Icons.menu_open_rounded : Icons.menu_rounded,
+                                                color: gold, size: 27,
                                               ),
                                             ),
                                           ),
                                         if (_runtimeServers.length > 1)
-                                          SizedBox(
-                                            width: 150,
-                                            height: 42,
-                                            child: SingleChildScrollView(
-                                              scrollDirection: Axis.horizontal,
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  for (int index = 0; index < _runtimeServers.length; index++)
-                                                    _serverButton(index),
-                                                ],
+                                          Positioned.fill(
+                                            child: Center(
+                                              child: ConstrainedBox(
+                                                constraints: const BoxConstraints(maxWidth: 250),
+                                                child: SingleChildScrollView(
+                                                  scrollDirection: Axis.horizontal,
+                                                  child: Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      for (int index = 0; index < _runtimeServers.length; index++)
+                                                        _serverButton(index),
+                                                    ],
+                                                  ),
+                                                ),
                                               ),
                                             ),
                                           ),
+                                        Positioned(
+                                          right: 0, top: 0, bottom: 0,
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              _controlButton(
+                                                icon: widget.embedded ? Icons.close_rounded : Icons.arrow_back_rounded,
+                                                size: 22,
+                                                onTap: widget.embedded ? (widget.onClose ?? () {}) : () => Navigator.pop(context),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              SizedBox(
+                                                width: 150,
+                                                child: Column(
+                                                  mainAxisAlignment: MainAxisAlignment.center,
+                                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(_currentChannelTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                                      style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                                                    Text('SHAM FLIX PLAYER', style: TextStyle(color: gold, fontSize: 9, letterSpacing: 2, fontWeight: FontWeight.w700)),
+                                                  ],
+                                                ),
+                                              ),
+                                              if (widget.contentType == 'channel' && AuthService.isAdmin)
+                                                IconButton(
+                                                  tooltip: 'تعديل طبقات البث لهذه القناة',
+                                                  onPressed: _editCurrentChannelOverlay,
+                                                  icon: Icon(Icons.layers_rounded, color: gold, size: 22),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
