@@ -1593,7 +1593,7 @@ class _HomePageState extends State<HomePage> {
           onDestinationSelected: (index) {
             if (index == 3) {
               Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const ChannelsPackagesPage()),
+                MaterialPageRoute(builder: (_) => const ChannelsPackagesPage(cinemaLaunch: true)),
               );
               return;
             }
@@ -4421,7 +4421,8 @@ class _ShamFlixPlayerSettingsPageState extends State<ShamFlixPlayerSettingsPage>
 }
 
 class ChannelsPackagesPage extends StatefulWidget {
-  const ChannelsPackagesPage({super.key});
+  final bool cinemaLaunch;
+  const ChannelsPackagesPage({super.key, this.cinemaLaunch = false});
 
   @override
   State<ChannelsPackagesPage> createState() => _ChannelsPackagesPageState();
@@ -5188,8 +5189,22 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   }
 
   @override
-  @override
   Widget build(BuildContext context) {
+    if (widget.cinemaLaunch && (loading || starting)) {
+      return const Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: Color(0xFFD6AC55)),
+              SizedBox(height: 14),
+              Text('جاري تجهيز البث المباشر...', style: TextStyle(color: Colors.white70, fontSize: 14)),
+            ],
+          ),
+        ),
+      );
+    }
     if (loading || starting) {
       return const ColoredBox(color: Colors.black);
     }
