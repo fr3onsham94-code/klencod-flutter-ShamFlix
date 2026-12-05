@@ -3280,10 +3280,9 @@ class _AdminPageState extends State<AdminPage> {
     final raw = (draft['raw_headers'] as TextEditingController).text;
     final extraHeaders = <String, dynamic>{};
     final requestLinePattern = RegExp(
-      r'^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+\s+HTTP/\d(?:\.\d)?,
+      r'^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+\s+HTTP/\d(?:\.\d)?$',
       caseSensitive: false,
     );
-
     for (final rawLine in raw.split(RegExp(r'\r?\n'))) {
       final line = rawLine.trim();
       if (line.isEmpty || requestLinePattern.hasMatch(line)) continue;
