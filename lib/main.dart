@@ -5653,10 +5653,16 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
 
   List<Map<String, dynamic>> get _visibleLiveChannels {
     final query = _channelSearchQuery.trim().toLowerCase();
-    final source = query.isEmpty
-        ? _liveChannelQueue
-        : _livePackageChannels.entries.expand((entry) => entry.value.map((channel) =>
+    final allChannels = _livePackageChannels.entries.expand((entry) =>
+        entry.value.map((channel) =>
             <String, dynamic>{...channel, '_live_package_id': entry.key})).toList();
+    final source = query.isEmpty
+        ? <Map<String, dynamic>>[
+            ...allChannels.where((channel) =>
+                _favoriteLiveChannelIds.contains(valueOf(channel['id']))),
+            ..._liveChannelQueue,
+          ]
+        : allChannels;
     final seen = <String>{};
     final items = source.where((channel) {
       final id = valueOf(channel['id']);
