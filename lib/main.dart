@@ -5523,7 +5523,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
           final key = entry.key.toString();
           final value = entry.value?.toString() ?? '';
           if (value.isNotEmpty &&
-              !RegExp(r'^(host|content-length|connection|cookie|authorization|proxy-|origin|forwarded|x-forwarded-)', caseSensitive: false).hasMatch(key) &&
+              !RegExp(r'^(host|content-length|connection|cookie|proxy-|origin|forwarded|x-forwarded-)', caseSensitive: false).hasMatch(key) &&
               !result.keys.any((existing) => existing.toLowerCase() == key.toLowerCase())) {
             result[key] = value;
           }
