@@ -5708,57 +5708,70 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   }
 
   Future<String> _resolveDynamicChannelUrl(String rawUrl) async {
-    final uri = Uri.tryParse(rawUrl);
-    if (uri == null || !['http', 'https'].contains(uri.scheme) ||
-        !uri.path.toLowerCase().endsWith('.php')) {
+    final initialUri = Uri.tryParse(rawUrl.trim());
+    if (initialUri == null || !['http', 'https'].contains(initialUri.scheme)) {
       return rawUrl;
     }
 
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-    try {
-      final request = await client.getUrl(uri).timeout(const Duration(seconds: 10));
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    final visited = <String>{};
+
+    bool isHttpUri(String value) {
+      final uri = Uri.tryParse(value);
+      return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+    }
+
+    int candidateRank(String value) {
+      final path = Uri.tryParse(value)?.path.toLowerCase() ?? '';
+      if (path.endsWith('.m3u8')) return 0;
+      if (path.endsWith('.mpd')) return 1;
+      if (path.endsWith('.json')) return 2;
+      if (path.endsWith('.php')) return 3;
+      if (path.endsWith('.mp4') || path.endsWith('.ts')) return 4;
+      return 5;
+    }
+
+    Future<String> inspect(Uri uri, int depth) async {
+      final key = uri.toString();
+      if (depth > 4 || !visited.add(key)) return key;
+
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 12));
       for (final entry in _headersForServer().entries) {
         request.headers.set(entry.key, entry.value);
       }
-      request.headers.set(HttpHeaders.acceptHeader, 'application/json, application/vnd.apple.mpegurl, application/x-mpegURL, */*');
-      request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-65535');
-      final response = await request.close().timeout(const Duration(seconds: 12));
-      if (response.statusCode < 200 || response.statusCode >= 400) return rawUrl;
+      request.headers.set(HttpHeaders.acceptHeader,
+          'application/vnd.apple.mpegurl, application/x-mpegURL, application/json, text/plain, text/html, */*');
+      request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-131071');
+
+      final response = await request.close().timeout(const Duration(seconds: 15));
+      if (response.statusCode < 200 || response.statusCode >= 400) {
+        await response.drain<void>();
+        debugPrint('ShamFlix channel resolver: HTTP ${response.statusCode} for $uri');
+        return key;
+      }
 
       var finalUri = uri;
-      if (response.redirects.isNotEmpty) {
-        for (final redirect in response.redirects) {
-          finalUri = finalUri.resolveUri(redirect.location);
-        }
+      for (final redirect in response.redirects) {
+        finalUri = finalUri.resolveUri(redirect.location);
       }
-
       final contentType = response.headers.contentType?.mimeType.toLowerCase() ?? '';
-      if (!contentType.contains('json') && !contentType.contains('text')) {
-        return finalUri.toString();
-      }
-
       final bytes = <int>[];
       final iterator = StreamIterator<List<int>>(response);
       try {
-        while (bytes.length < 65536 && await iterator.moveNext()) {
+        while (bytes.length < 131072 && await iterator.moveNext()) {
           final chunk = iterator.current;
-          final remaining = 65536 - bytes.length;
+          final remaining = 131072 - bytes.length;
           bytes.addAll(chunk.length > remaining ? chunk.take(remaining) : chunk);
         }
       } finally {
         await iterator.cancel();
       }
       final body = utf8.decode(bytes, allowMalformed: true).trim();
-      if (body.isEmpty || body.startsWith('#EXTM3U')) return finalUri.toString();
+      debugPrint('ShamFlix channel resolver: ${response.statusCode} $contentType ${finalUri.path} (${bytes.length} bytes)');
 
-      dynamic decoded;
-      try {
-        decoded = jsonDecode(body);
-      } catch (_) {
-        return finalUri.toString();
-      }
+      if (body.startsWith('#EXTM3U')) return finalUri.toString();
 
-      final candidates = <String>[];
+      final candidates = <String>{};
       void collect(dynamic value) {
         if (value is Map) {
           for (final entry in value.entries) {
@@ -5769,29 +5782,60 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
             collect(item);
           }
         } else if (value is String) {
-          final candidate = value.trim();
-          if (candidate.startsWith('http://') || candidate.startsWith('https://') ||
-              candidate.startsWith('/')) {
-            final resolved = finalUri.resolve(candidate).toString();
-            if (StreamSourceDetector.isDirectMediaUrl(resolved)) candidates.add(resolved);
+          final text = value.trim();
+          if (isHttpUri(text)) {
+            candidates.add(text);
+          } else if (text.startsWith('/') || text.startsWith('./') || text.startsWith('../')) {
+            candidates.add(finalUri.resolve(text).toString());
           }
         }
       }
-      collect(decoded);
+
+      var parsedJson = false;
+      try {
+        collect(jsonDecode(body));
+        parsedJson = true;
+      } catch (_) {}
+
+      if (!parsedJson && body.isNotEmpty) {
+        final absolutePattern = RegExp(r'''https?://[^\\s"'<>\\]+''', caseSensitive: false);
+        final sourcePattern = RegExp(r'''(?:src|file|url|playlist|source)\\s*[:=]\\s*["']([^"']+)["']''', caseSensitive: false);
+        for (final match in absolutePattern.allMatches(body)) {
+          candidates.add(match.group(0)!);
+        }
+        for (final match in sourcePattern.allMatches(body)) {
+          final value = match.group(1)!.trim();
+          if (isHttpUri(value)) {
+            candidates.add(value);
+          } else if (value.startsWith('/')) {
+            candidates.add(finalUri.resolve(value).toString());
+          }
+        }
+        if (candidates.isEmpty && isHttpUri(body)) candidates.add(body);
+      }
+
       if (candidates.isEmpty) return finalUri.toString();
 
-      candidates.sort((a, b) {
-        int rank(String value) {
-          final path = Uri.tryParse(value)?.path.toLowerCase() ?? '';
-          if (path.endsWith('.m3u8')) return 0;
-          if (path.endsWith('.mpd')) return 1;
-          if (path.endsWith('.mp4') || path.endsWith('.ts')) return 2;
-          return 3;
-        }
-        return rank(a).compareTo(rank(b));
-      });
-      return candidates.first;
-    } catch (_) {
+      final ordered = candidates.toList()
+        ..sort((a, b) => candidateRank(a).compareTo(candidateRank(b)));
+      for (final candidate in ordered) {
+        final candidateUri = Uri.tryParse(candidate);
+        if (candidateUri == null || !['http', 'https'].contains(candidateUri.scheme)) continue;
+        final path = candidateUri.path.toLowerCase();
+        final looksLikeManifestOrMedia = RegExp(
+          r'\\.(m3u8|mpd|mp4|mkv|m4v|mov|webm|avi|wmv|flv|mpg|mpeg|3gp|ts|php|json)$',
+        ).hasMatch(path);
+        if (!looksLikeManifestOrMedia && depth > 0) continue;
+        final resolved = await inspect(candidateUri, depth + 1);
+        if (resolved.isNotEmpty) return resolved;
+      }
+      return finalUri.toString();
+    }
+
+    try {
+      return await inspect(initialUri, 0);
+    } catch (error) {
+      debugPrint('ShamFlix channel resolver failed: $error');
       return rawUrl;
     } finally {
       client.close(force: true);
