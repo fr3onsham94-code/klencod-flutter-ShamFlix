@@ -3039,40 +3039,107 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
   }
 
   Future<void> _downloadAndInstallUpdate(String apkUrl) async {
+    if (!mounted) return;
     setState(() => busy = true);
     HttpClient? client;
+    final receivedBytes = ValueNotifier<int>(0);
+    final totalBytes = ValueNotifier<int>(-1);
+    var progressDialogOpen = false;
     try {
       final uri = Uri.tryParse(apkUrl);
       if (uri == null || !['https', 'http'].contains(uri.scheme)) {
         throw Exception('رابط ملف التحديث غير صالح');
       }
-      client = HttpClient();
+      final dialogFuture = showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            backgroundColor: panel,
+            title: Text('جارٍ تنزيل تحديث ShamFlix', style: TextStyle(color: gold)),
+            content: ValueListenableBuilder<int>(
+              valueListenable: receivedBytes,
+              builder: (context, received, _) => ValueListenableBuilder<int>(
+                valueListenable: totalBytes,
+                builder: (context, total, _) {
+                  final known = total > 0;
+                  final fraction = known ? (received / total).clamp(0.0, 1.0) : null;
+                  final receivedMb = (received / (1024 * 1024)).toStringAsFixed(1);
+                  final totalMb = known ? ' / ${(total / (1024 * 1024)).toStringAsFixed(1)} MB' : '';
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LinearProgressIndicator(value: fraction, color: gold, backgroundColor: Colors.white24),
+                      const SizedBox(height: 12),
+                      Text(
+                        known ? '${(fraction! * 100).round()}%  •  $receivedMb$totalMb' : 'تم تنزيل $receivedMb MB',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: settingsText),
+                      ),
+                      const SizedBox(height: 6),
+                      Text('يرجى إبقاء التطبيق مفتوحاً حتى اكتمال التنزيل.', textAlign: TextAlign.center,
+                        style: TextStyle(color: settingsSecondaryText, fontSize: 12)),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      progressDialogOpen = true;
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
       final request = await client.getUrl(uri);
+      request.followRedirects = true;
+      request.headers.set(HttpHeaders.userAgentHeader, 'ShamFlix-Android-App');
       final response = await request.close();
       if (response.statusCode != 200) throw Exception('فشل تنزيل التحديث (${response.statusCode})');
+      totalBytes.value = response.contentLength;
       final directory = await getTemporaryDirectory();
       final apkFile = File('${directory.path}/shamflix-update.apk');
       if (await apkFile.exists()) await apkFile.delete();
-      await response.pipe(apkFile.openWrite());
+      final sink = apkFile.openWrite();
+      try {
+        await for (final chunk in response) {
+          sink.add(chunk);
+          receivedBytes.value += chunk.length;
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
       final fileLength = await apkFile.length();
       final header = await apkFile.openRead(0, 2).fold<List<int>>(<int>[], (all, chunk) => all..addAll(chunk));
       if (fileLength < 1024 || header.length < 2 || header[0] != 0x50 || header[1] != 0x4B) {
         await apkFile.delete();
         throw Exception('الملف الذي تم تنزيله ليس ملف APK صالحاً');
       }
+      if (progressDialogOpen && mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        progressDialogOpen = false;
+      }
+      await dialogFuture;
       await OpenFilex.open(
         apkFile.path,
         type: 'application/vnd.android.package-archive',
       );
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم تجهيز التحديث. أكمل التثبيت من نافذة أندرويد، وقد يطلب النظام السماح بالتثبيت من هذا المصدر.')),
+        const SnackBar(content: Text('اكتمل تنزيل التحديث. أكمل التثبيت من نافذة أندرويد.')),
       );
     } catch (e) {
+      if (progressDialogOpen && mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        progressDialogOpen = false;
+      }
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذر تثبيت التحديث: $e')),
+        SnackBar(content: Text('تعذر تنزيل التحديث أو تثبيته: $e')),
       );
     } finally {
       client?.close(force: true);
+      receivedBytes.dispose();
+      totalBytes.dispose();
       if (mounted) setState(() => busy = false);
     }
   }
