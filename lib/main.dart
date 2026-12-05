@@ -5798,8 +5798,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       } catch (_) {}
 
       if (!parsedJson && body.isNotEmpty) {
-        final absolutePattern = RegExp(r'''https?://[^\\s"'<>\\]+''', caseSensitive: false);
-        final sourcePattern = RegExp(r'''(?:src|file|url|playlist|source)\\s*[:=]\\s*["']([^"']+)["']''', caseSensitive: false);
+        final absolutePattern = RegExp(r'''https?://[^\s"'<>]+''', caseSensitive: false);
+        final sourcePattern = RegExp(r'''(?:src|file|url|playlist|source)\s*[:=]\s*["']([^"']+)["']''', caseSensitive: false);
         for (final match in absolutePattern.allMatches(body)) {
           candidates.add(match.group(0)!);
         }
@@ -5823,7 +5823,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         if (candidateUri == null || !['http', 'https'].contains(candidateUri.scheme)) continue;
         final path = candidateUri.path.toLowerCase();
         final looksLikeManifestOrMedia = RegExp(
-          r'\\.(m3u8|mpd|mp4|mkv|m4v|mov|webm|avi|wmv|flv|mpg|mpeg|3gp|ts|php|json)$',
+          r'\.(m3u8|mpd|mp4|mkv|m4v|mov|webm|avi|wmv|flv|mpg|mpeg|3gp|ts|php|json)$',
         ).hasMatch(path);
         if (!looksLikeManifestOrMedia && depth > 0) continue;
         final resolved = await inspect(candidateUri, depth + 1);
