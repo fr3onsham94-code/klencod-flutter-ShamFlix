@@ -5478,6 +5478,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   double _channelListFontSize = 14;
   double _channelListOpacity = 0.95;
   final Set<String> _favoriteLiveChannelIds = <String>{};
+  final Set<String> _hiddenLiveChannelIds = <String>{};
+  final Set<String> _hiddenLivePackageIds = <String>{};
   String _channelSearchQuery = '';
   final Set<int> _failedServers = <int>{};
   bool _failoverInProgress = false;
@@ -5535,6 +5537,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     unawaited(_loadPlaybackWelcome());
     unawaited(_loadChannelListSettings());
     unawaited(_loadLiveFavorites());
+    unawaited(_loadLiveHiddenItems());
     if (widget.contentType == 'channel') unawaited(_loadCurrentChannelOverlay());
     _open();
   }
@@ -5571,6 +5574,51 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
 
   String get _liveFavoritesKey => 'shamflix_live_favorites_${AuthService.client.auth.currentUser?.id ?? 'guest'}';
 
+  Future<void> _loadLiveHiddenItems() async {
+    try {
+      final row = await AuthService.client.from('app_settings').select('setting_value')
+          .eq('setting_key', 'live_tv_hidden_items').maybeSingle();
+      final value = row?['setting_value'];
+      if (!mounted || value is! Map) return;
+      setState(() {
+        _hiddenLivePackageIds
+          ..clear()
+          ..addAll((value['packages'] as List? ?? const []).map((e) => e.toString()));
+        _hiddenLiveChannelIds
+          ..clear()
+          ..addAll((value['channels'] as List? ?? const []).map((e) => e.toString()));
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveLiveHiddenItems() async {
+    await AuthService.client.from('app_settings').upsert({
+      'setting_key': 'live_tv_hidden_items',
+      'setting_value': {
+        'packages': _hiddenLivePackageIds.toList(),
+        'channels': _hiddenLiveChannelIds.toList(),
+      },
+    }, onConflict: 'setting_key');
+  }
+
+  Future<void> _toggleLiveChannelHidden(Map<String, dynamic> channel) async {
+    final id = valueOf(channel['id']);
+    setState(() {
+      if (!_hiddenLiveChannelIds.add(id)) _hiddenLiveChannelIds.remove(id);
+    });
+    try { await _saveLiveHiddenItems(); _message(_hiddenLiveChannelIds.contains(id) ? 'تم إخفاء القناة عن المستخدمين' : 'تم إظهار القناة للمستخدمين'); }
+    catch (e) { _message('تعذر حفظ حالة إخفاء القناة: $e'); }
+  }
+
+  Future<void> _toggleLivePackageHidden(Map<String, dynamic> package) async {
+    final id = valueOf(package['id']);
+    setState(() {
+      if (!_hiddenLivePackageIds.add(id)) _hiddenLivePackageIds.remove(id);
+    });
+    try { await _saveLiveHiddenItems(); _message(_hiddenLivePackageIds.contains(id) ? 'تم إخفاء الباقة عن المستخدمين' : 'تم إظهار الباقة للمستخدمين'); }
+    catch (e) { _message('تعذر حفظ حالة إخفاء الباقة: $e'); }
+  }
+
   Future<void> _loadLiveFavorites() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -5606,6 +5654,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   List<Map<String, dynamic>> get _visibleLiveChannels {
     final query = _channelSearchQuery.trim().toLowerCase();
     final items = _liveChannelQueue.where((channel) {
+      if (!AuthService.isAdmin && _hiddenLiveChannelIds.contains(valueOf(channel['id']))) return false;
       if (query.isEmpty) return true;
       return valueOf(channel['name']).toLowerCase().contains(query);
     }).toList();
@@ -6392,11 +6441,15 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         ListTile(title: const Text('نقل إلى باقة أخرى', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'move')),
         ListTile(title: const Text('رفع القناة للأعلى', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'up')),
         ListTile(title: const Text('تنزيل القناة للأسفل', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'down')),
+        ListTile(leading: Icon(_hiddenLiveChannelIds.contains(valueOf(channel['id'])) ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: gold), title: Text(_hiddenLiveChannelIds.contains(valueOf(channel['id'])) ? 'إظهار القناة للمستخدمين' : 'إخفاء القناة عن المستخدمين', style: const TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'toggle_hidden')),
       ])));
     if (action == null || !mounted) return;
     final id = valueOf(channel['id']);
     try {
-      if (action == 'rename') {
+      if (action == 'toggle_hidden') {
+        await _toggleLiveChannelHidden(channel);
+        return;
+      } else if (action == 'rename') {
         final name = await _askLiveText('اسم القناة', valueOf(channel['name']));
         if (name == null || name.isEmpty) return;
         await AuthService.client.from('channels').update({'name': name}).eq('id', id);
@@ -6464,11 +6517,15 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         ListTile(title: const Text('تغيير اسم الباقة', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'rename')),
         ListTile(title: const Text('رفع الباقة للأعلى', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'up')),
         ListTile(title: const Text('تنزيل الباقة للأسفل', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'down')),
+        ListTile(leading: Icon(_hiddenLivePackageIds.contains(valueOf(package['id'])) ? Icons.visibility_rounded : Icons.visibility_off_rounded, color: gold), title: Text(_hiddenLivePackageIds.contains(valueOf(package['id'])) ? 'إظهار الباقة للمستخدمين' : 'إخفاء الباقة عن المستخدمين', style: const TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'toggle_hidden')),
       ])));
     if (action == null || !mounted) return;
     final id = valueOf(package['id']);
     try {
-      if (action == 'rename') {
+      if (action == 'toggle_hidden') {
+        await _toggleLivePackageHidden(package);
+        return;
+      } else if (action == 'rename') {
         final name = await _askLiveText('اسم الباقة', valueOf(package['name']));
         if (name == null || name.isEmpty) return;
         await AuthService.client.from('content_packages').update({'name':name}).eq('id',id);
@@ -7920,7 +7977,7 @@ void _toggleControlsLock() {
                                           width: 132,
                                           child: ListView(
                                             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
-                                            children: _livePackages.map((package) {
+                                            children: _livePackages.where((package) => AuthService.isAdmin || !_hiddenLivePackageIds.contains(valueOf(package['id']))).map((package) {
                                               final packageId = package['id']?.toString() ?? '';
                                               final activePackage = packageId == _selectedLivePackageId;
                                               return Padding(
@@ -7933,8 +7990,14 @@ void _toggleControlsLock() {
                                                     onLongPress: AuthService.isAdmin ? () => _showLivePackageActions(package) : null,
                                                     child: Padding(
                                                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 12),
-                                                      child: Text(package['name']?.toString() ?? 'باقة', maxLines: 2, overflow: TextOverflow.ellipsis,
-                                                        style: TextStyle(color: activePackage ? gold : Colors.white, fontSize: 11, fontWeight: activePackage ? FontWeight.bold : FontWeight.normal)),
+                                                      child: Row(
+                                                        children: [
+                                                          Expanded(child: Text(package['name']?.toString() ?? 'باقة', maxLines: 2, overflow: TextOverflow.ellipsis,
+                                                            style: TextStyle(color: activePackage ? gold : Colors.white, fontSize: 11, fontWeight: activePackage ? FontWeight.bold : FontWeight.normal))),
+                                                          if (AuthService.isAdmin && _hiddenLivePackageIds.contains(packageId))
+                                                            const Icon(Icons.visibility_off_rounded, color: Colors.orangeAccent, size: 14),
+                                                        ],
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
@@ -7998,6 +8061,8 @@ void _toggleControlsLock() {
                                                     size: 19,
                                                   ),
                                                 ),
+                                                if (AuthService.isAdmin && _hiddenLiveChannelIds.contains(valueOf(channel['id'])))
+                                                  const Icon(Icons.visibility_off_rounded, color: Colors.orangeAccent, size: 15),
                                                 if (active)
                                                   Container(
                                                     width: 6,
