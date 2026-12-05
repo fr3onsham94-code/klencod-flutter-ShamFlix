@@ -3280,11 +3280,11 @@ class _AdminPageState extends State<AdminPage> {
     final raw = (draft['raw_headers'] as TextEditingController).text;
     final extraHeaders = <String, dynamic>{};
     final requestLinePattern = RegExp(
-      r'^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\s+\\S+\\s+HTTP/\\d(?:\\.\\d)?$',
+      r'^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\S+\s+HTTP/\d(?:\.\d)?,
       caseSensitive: false,
     );
 
-    for (final rawLine in raw.split(RegExp(r'\\r?\\n'))) {
+    for (final rawLine in raw.split(RegExp(r'\r?\n'))) {
       final line = rawLine.trim();
       if (line.isEmpty || requestLinePattern.hasMatch(line)) continue;
 
@@ -6528,35 +6528,40 @@ class _AdminPageState extends State<AdminPage> {
 
 // ==========================================
 
-// آخر تعديل: استبدال إدخال أكواد الألوان بلوحة اختيار ألوان مرئية بالنقر | التاريخ: 2026-11-21 | الوقت: 20:00:00 بتوقيت تركيا
-, caseSensitive: false)
-          .hasMatch(line)) {
-        continue;
-      }
+// آخر تعديل: استبدال إدخال أكواد الألوان بلوحة اختيار ألوان مرئية بالنقر | التاريخ: 2026-11-21 | الوقت: 20:00:00 بتوقيت تركيا,
+      caseSensitive: false,
+    );
+
+    for (final rawLine in raw.split(RegExp(r'\\r?\\n'))) {
+      final line = rawLine.trim();
+      if (line.isEmpty || requestLinePattern.hasMatch(line)) continue;
 
       final separator = line.indexOf(':');
       if (separator <= 0) continue;
       final key = line.substring(0, separator).trim();
       final value = line.substring(separator + 1).trim();
       if (key.isEmpty || value.isEmpty) continue;
-      switch (key.toLowerCase()) {
-        case 'user-agent':
-          (draft['user_agent'] as TextEditingController).text = value;
-          break;
-        case 'referer':
-          (draft['referer'] as TextEditingController).text = value;
-          break;
-        case 'origin':
-          (draft['origin'] as TextEditingController).text = value;
-          break;
-        case 'cookie':
-          (draft['cookie'] as TextEditingController).text = value;
-          break;
-        default:
-          extraHeaders[key] = value;
+
+      extraHeaders[key] = value;
+      final normalizedKey = key.toLowerCase();
+      final controllerKey = switch (normalizedKey) {
+        'user-agent' => 'user_agent',
+        'referer' => 'referer',
+        'origin' => 'origin',
+        'cookie' => 'cookie',
+        _ => null,
+      };
+      if (controllerKey != null) {
+        (draft[controllerKey] as TextEditingController).text = value;
       }
     }
+
     draft['request_headers'] = extraHeaders;
+    showMessage(
+      extraHeaders.isEmpty
+          ? 'ما لقيت هيدرات صالحة للتحليل'
+          : 'تم توزيع ${extraHeaders.length} من بيانات الاتصال',
+    );
   }
 
   Widget _serverDraftsEditor({
