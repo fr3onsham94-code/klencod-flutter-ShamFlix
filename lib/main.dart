@@ -6297,7 +6297,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   Future<void> _selectChannelInPlayer(int index) async {
     if (index < 0 || index >= _liveChannelQueue.length) return;
     if (_currentChannelId == valueOf(_liveChannelQueue[index]['id'])) {
-      setState(() => _channelListVisible = false);
+      setState(() => _channelListVisible = widget.liveTvCinemaMode);
       return;
     }
 
@@ -6307,7 +6307,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
 
     controlsTimer?.cancel();
     setState(() {
-      _channelListVisible = false;
+      _channelListVisible = widget.liveTvCinemaMode;
       opening = true;
       error = null;
       controlsVisible = true;
