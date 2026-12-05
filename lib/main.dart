@@ -6467,6 +6467,82 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     return result;
   }
 
+  Future<void> _mergeLiveChannelIntoExisting(
+    Map<String, dynamic> sourceChannel,
+    Map<String, dynamic> targetChannel,
+  ) async {
+    final sourceId = valueOf(sourceChannel['id']);
+    final targetId = valueOf(targetChannel['id']);
+    final sourceServers = await AuthService.client
+        .from('playback_servers')
+        .select('id')
+        .eq('channel_id', sourceId);
+    if (sourceServers.isEmpty) {
+      final fallbackUrl = valueOf(sourceChannel['stream_url']).trim();
+      if (fallbackUrl.isNotEmpty) {
+        final targetServers = await AuthService.client
+            .from('playback_servers')
+            .select('sort_order')
+            .eq('channel_id', targetId)
+            .order('sort_order', ascending: false)
+            .limit(1);
+        final nextOrder = targetServers.isEmpty
+            ? 0
+            : ((targetServers.first['sort_order'] as num?)?.toInt() ?? 0) + 1;
+        await AuthService.client.from('playback_servers').insert({
+          'channel_id': targetId,
+          'server_name': 'سيرفر مدمج',
+          'stream_url': fallbackUrl,
+          'sort_order': nextOrder,
+          'is_active': true,
+          'request_headers': <String, dynamic>{},
+        });
+      }
+    } else {
+      await AuthService.client.from('playback_servers')
+          .update({'channel_id': targetId}).eq('channel_id', sourceId);
+    }
+    final oldLinks = await AuthService.client.from('content_package_items')
+        .select('package_id,sort_order')
+        .eq('content_type', 'channel').eq('content_id', sourceId);
+    for (final raw in oldLinks) {
+      final link = Map<String, dynamic>.from(raw);
+      final packageId = valueOf(link['package_id']);
+      final existingLink = await AuthService.client.from('content_package_items')
+          .select('id').eq('content_type', 'channel')
+          .eq('package_id', packageId).eq('content_id', targetId).maybeSingle();
+      if (existingLink == null) {
+        await AuthService.client.from('content_package_items').insert({
+          'content_type': 'channel',
+          'package_id': packageId,
+          'content_id': targetId,
+          'sort_order': link['sort_order'] ?? 0,
+        });
+      }
+    }
+    await AuthService.client.from('content_package_items').delete()
+        .eq('content_type', 'channel').eq('content_id', sourceId);
+    await AuthService.client.from('channels').update({'is_published': false}).eq('id', sourceId);
+    for (final packageChannels in _livePackageChannels.values) {
+      final hadSource = packageChannels.any((item) => valueOf(item['id']) == sourceId);
+      packageChannels.removeWhere((item) => valueOf(item['id']) == sourceId);
+      if (hadSource && !packageChannels.any((item) => valueOf(item['id']) == targetId)) {
+        packageChannels.add(Map<String, dynamic>.from(targetChannel));
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _liveChannelQueue.removeWhere((item) => valueOf(item['id']) == sourceId);
+        _favoriteLiveChannelIds.remove(sourceId);
+        _currentChannelIndex = _liveChannelQueue.indexWhere(
+          (item) => valueOf(item['id']) == _currentChannelId,
+        );
+      });
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_liveFavoritesKey, _favoriteLiveChannelIds.toList());
+  }
+
   Future<void> _showLiveChannelActions(int index) async {
     if (!AuthService.isAdmin || index < 0 || index >= _liveChannelQueue.length) return;
     final channel = _liveChannelQueue[index];
@@ -6487,6 +6563,32 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       } else if (action == 'rename') {
         final name = await _askLiveText('اسم القناة', valueOf(channel['name']));
         if (name == null || name.isEmpty) return;
+        final duplicate = await AuthService.client.from('channels')
+            .select('id,name,stream_url,logo_url,category,is_live,is_published')
+            .eq('name', name).neq('id', id).limit(1).maybeSingle();
+        if (duplicate != null) {
+          final choice = await showDialog<String>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: const Color(0xFF191919),
+              title: const Text('الاسم موجود مسبقاً', style: TextStyle(color: Colors.white)),
+              content: Text('توجد قناة باسم «$name». كيف تريد المتابعة؟',
+                  style: const TextStyle(color: Colors.white70)),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, 'separate'),
+                    child: const Text('إبقاء قناة مستقلة')),
+                ElevatedButton(onPressed: () => Navigator.pop(ctx, 'merge'),
+                    child: const Text('دمج كسيرفر إضافي')),
+              ],
+            ),
+          );
+          if (choice == null) return;
+          if (choice == 'merge') {
+            await _mergeLiveChannelIntoExisting(channel, Map<String, dynamic>.from(duplicate));
+            _message('تم دمج روابط القناة مع القناة الموجودة');
+            return;
+          }
+        }
         await AuthService.client.from('channels').update({'name': name}).eq('id', id);
         channel['name'] = name;
         for (final packageChannels in _livePackageChannels.values) {
