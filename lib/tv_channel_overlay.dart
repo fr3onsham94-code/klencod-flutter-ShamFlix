@@ -345,7 +345,9 @@ class _TvChannelOverlayEditorPageState extends State<TvChannelOverlayEditorPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      // This route is intentionally transparent so the live channel player
+      // underneath remains visible while the admin edits overlay layers.
+      backgroundColor: Colors.transparent,
       appBar: null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
