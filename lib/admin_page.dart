@@ -3278,25 +3278,31 @@ class _AdminPageState extends State<AdminPage> {
 
   void _parseRawServerHeaders(Map<String, dynamic> draft) {
     final raw = (draft['raw_headers'] as TextEditingController).text;
-    final parsed = <String, String>{};
-    for (final line in raw.split(RegExp(r'\\r?\\n'))) {
+    final extraHeaders = <String, dynamic>{};
+    for (final line in raw.split(RegExp(r'\r?\n'))) {
       final separator = line.indexOf(':');
       if (separator <= 0) continue;
       final key = line.substring(0, separator).trim();
       final value = line.substring(separator + 1).trim();
-      if (key.isNotEmpty && value.isNotEmpty) parsed[key.toLowerCase()] = value;
+      if (key.isEmpty || value.isEmpty) continue;
+      switch (key.toLowerCase()) {
+        case 'user-agent':
+          (draft['user_agent'] as TextEditingController).text = value;
+          break;
+        case 'referer':
+          (draft['referer'] as TextEditingController).text = value;
+          break;
+        case 'origin':
+          (draft['origin'] as TextEditingController).text = value;
+          break;
+        case 'cookie':
+          (draft['cookie'] as TextEditingController).text = value;
+          break;
+        default:
+          extraHeaders[key] = value;
+      }
     }
-    String? take(String key) => parsed.remove(key);
-    final userAgent = take('user-agent');
-    final referer = take('referer');
-    final origin = take('origin');
-    final cookie = take('cookie');
-    if (userAgent != null) (draft['user_agent'] as TextEditingController).text = userAgent;
-    if (referer != null) (draft['referer'] as TextEditingController).text = referer;
-    if (origin != null) (draft['origin'] as TextEditingController).text = origin;
-    if (cookie != null) (draft['cookie'] as TextEditingController).text = cookie;
-    draft['request_headers'] = parsed.map((key, value) => MapEntry(
-      raw.split(RegExp(r'\\r?\\n')).firstWhere((line) => line.toLowerCase().startsWith('$key:'), orElse: () => key).split(':').first.trim(), value));
+    draft['request_headers'] = extraHeaders;
   }
 
   Widget _serverDraftsEditor({
