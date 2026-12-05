@@ -1563,7 +1563,7 @@ class _HomePageState extends State<HomePage> {
       homeContent(),
       moviesPage(),
       tvPage(),
-      channelsPage(),
+      const SizedBox.shrink(),
       const AccountPage(),
     ];
 
@@ -1591,6 +1591,12 @@ class _HomePageState extends State<HomePage> {
           }),
           selectedIndex: selectedTab,
           onDestinationSelected: (index) {
+            if (index == 3) {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ChannelsPackagesPage()),
+              );
+              return;
+            }
             setState(() {
               selectedTab = index;
             });
@@ -5050,6 +5056,9 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
           ),
         ),
       );
+      if (cinemaMode && mounted) {
+        Navigator.of(context).maybePop();
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('تعذر تشغيل القناة: $e')),
@@ -5472,7 +5481,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     super.initState();
     _runtimeServers = widget.servers.map((server) => Map<String, dynamic>.from(server)).toList();
     _currentChannelIndex = widget.channelIndex;
-    _liveChannelQueue = _liveChannelQueue.map((e) => Map<String, dynamic>.from(e)).toList();
+    _liveChannelQueue = widget.channelQueue.map((e) => Map<String, dynamic>.from(e)).toList();
     _selectedLivePackageId = widget.livePackageId;
     _currentChannelTitle = widget.title;
     _currentChannelId = widget.contentType == 'channel' ? widget.contentId : '';
