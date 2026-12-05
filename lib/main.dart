@@ -6348,6 +6348,11 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         if (name == null || name.isEmpty) return;
         await AuthService.client.from('channels').update({'name': name}).eq('id', id);
         channel['name'] = name;
+        for (final packageChannels in _livePackageChannels.values) {
+          for (final item in packageChannels) {
+            if (valueOf(item['id']) == id) item['name'] = name;
+          }
+        }
         if (_currentChannelId == id) _currentChannelTitle = name;
       } else if (action == 'move') {
         final targets = _livePackages.where((p) => valueOf(p['id']) != _selectedLivePackageId).toList();
@@ -6367,7 +6372,14 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
         });
         _livePackageChannels[_selectedLivePackageId]?.removeWhere((c) => valueOf(c['id']) == id);
         _livePackageChannels.putIfAbsent(targetId, () => <Map<String,dynamic>>[]).add(Map<String,dynamic>.from(channel));
-        if (mounted) setState(() => _liveChannelQueue.removeWhere((c) => valueOf(c['id']) == id));
+        if (mounted) setState(() {
+          _liveChannelQueue.removeWhere((c) => valueOf(c['id']) == id);
+          if (_currentChannelId == id) {
+            _currentChannelIndex = -1;
+          } else if (_currentChannelIndex > index) {
+            _currentChannelIndex--;
+          }
+        });
         _message('تم نقل القناة مع الحفاظ على روابط السيرفرات');
         return;
       } else {
