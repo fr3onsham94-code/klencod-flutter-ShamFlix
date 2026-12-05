@@ -4447,6 +4447,8 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
   int gridColumns = 5;
   double channelTitleFontSize = 11;
   bool starting = false;
+  bool _didAutoLaunchFirstChannel = false;
+  final Map<String, List<Map<String, dynamic>>> _allPackageChannels = {};
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = '';
@@ -4627,9 +4629,9 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
       for (var offset = 0;; offset += 500) {
         final page = await AuthService.client
             .from('content_package_items')
-            .select('package_id,content_id')
+            .select('package_id,content_id,sort_order')
             .eq('content_type', 'channel')
-            .order('id')
+            .order('sort_order').order('id')
             .range(offset, offset + 499);
         allPackageLinks.addAll(
           page.map((row) => Map<String, dynamic>.from(row)),
@@ -4642,10 +4644,25 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
       }
       selectedPackageId = packages.isEmpty ? null : packages.first['id'].toString();
       await _loadChannels();
+      _allPackageChannels.clear();
+      final byId = {for (final channel in allChannels) channel['id'].toString(): channel};
+      for (final link in allPackageLinks) {
+        final packageId = link['package_id']?.toString() ?? '';
+        final channel = byId[link['content_id']?.toString() ?? ''];
+        if (packageId.isNotEmpty && channel != null) {
+          _allPackageChannels.putIfAbsent(packageId, () => <Map<String, dynamic>>[]).add(channel);
+        }
+      }
     } catch (e) {
       error = e.toString();
     }
     if (mounted) setState(() => loading = false);
+    if (mounted && !_didAutoLaunchFirstChannel && channels.isNotEmpty) {
+      _didAutoLaunchFirstChannel = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !starting && channels.isNotEmpty) _playChannel(channels.first, cinemaMode: true);
+      });
+    }
   }
 
   Future<void> _loadChannels() async {
@@ -4947,7 +4964,7 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
     }
   }
 
-  Future<void> _playChannel(Map<String, dynamic> channel) async {
+  Future<void> _playChannel(Map<String, dynamic> channel, {bool cinemaMode = false}) async {
     if (starting) return;
     setState(() => starting = true);
     try {
@@ -5024,9 +5041,11 @@ class _ChannelsPackagesPageState extends State<ChannelsPackagesPage> {
             contentType: 'channel',
             contentId: id,
             channelQueue: List<Map<String, dynamic>>.from(channels),
-            channelIndex: channels.indexWhere(
-              (item) => valueOf(item['id']) == id,
-            ),
+            channelIndex: channels.indexWhere((item) => valueOf(item['id']) == id),
+            liveTvCinemaMode: cinemaMode,
+            livePackages: List<Map<String, dynamic>>.from(packages),
+            livePackageChannels: _allPackageChannels,
+            livePackageId: selectedPackageId ?? '',
             embedded: false,
           ),
         ),
@@ -5363,6 +5382,10 @@ class ShamFlixPlayerPage extends StatefulWidget {
   final int episodeIndex;
   final List<Map<String, dynamic>> channelQueue;
   final int channelIndex;
+  final bool liveTvCinemaMode;
+  final List<Map<String, dynamic>> livePackages;
+  final Map<String, List<Map<String, dynamic>>> livePackageChannels;
+  final String livePackageId;
   final bool embedded;
   final VoidCallback? onClose;
   final Map<String, String> headers;
@@ -5380,6 +5403,10 @@ class ShamFlixPlayerPage extends StatefulWidget {
     this.episodeIndex = -1,
     this.channelQueue = const [],
     this.channelIndex = -1,
+    this.liveTvCinemaMode = false,
+    this.livePackages = const [],
+    this.livePackageChannels = const {},
+    this.livePackageId = '',
     this.embedded = false,
     this.onClose,
     this.headers = const {},
@@ -5411,6 +5438,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   late int currentServerIndex;
   late List<Map<String, dynamic>> _runtimeServers;
   late int _currentChannelIndex;
+  late List<Map<String, dynamic>> _liveChannelQueue;
+  late String _selectedLivePackageId;
   String _currentChannelTitle = '';
   String _currentChannelId = '';
   List<Map<String, dynamic>> _channelOverlayItems = [];
@@ -5443,6 +5472,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     super.initState();
     _runtimeServers = widget.servers.map((server) => Map<String, dynamic>.from(server)).toList();
     _currentChannelIndex = widget.channelIndex;
+    _liveChannelQueue = _liveChannelQueue.map((e) => Map<String, dynamic>.from(e)).toList();
+    _selectedLivePackageId = widget.livePackageId;
     _currentChannelTitle = widget.title;
     _currentChannelId = widget.contentType == 'channel' ? widget.contentId : '';
     currentServerIndex = _runtimeServers.isEmpty
@@ -5451,6 +5482,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     player = Player();
     controller = VideoController(player);
     landscape = !widget.embedded;
+    if (widget.liveTvCinemaMode) {
+      _channelListVisible = true;
+      videoFitMode = 2;
+    }
     if ((widget.contentType == 'movie' || widget.contentType == 'episode') &&
         !StreamSourceDetector.isDirectMediaUrl(widget.url)) {
       _embedFallbackUrl = widget.url;
@@ -5490,8 +5525,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
           channelId: _currentChannelId,
           channelTitle: _currentChannelTitle,
           channelIsPublished: _currentChannelIndex >= 0 &&
-              _currentChannelIndex < widget.channelQueue.length &&
-              widget.channelQueue[_currentChannelIndex]['is_published'] == true,
+              _currentChannelIndex < _liveChannelQueue.length &&
+              _liveChannelQueue[_currentChannelIndex]['is_published'] == true,
           onChannelPublicationChanged: () => channelRefreshNotifier.value++,
         ),
       ),
@@ -6248,14 +6283,25 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     }
   }
 
+  Future<void> _selectLivePackageInPlayer(String packageId) async {
+    final nextChannels = widget.livePackageChannels[packageId] ?? const <Map<String, dynamic>>[];
+    if (nextChannels.isEmpty) return;
+    setState(() {
+      _selectedLivePackageId = packageId;
+      _liveChannelQueue = nextChannels.map((e) => Map<String, dynamic>.from(e)).toList();
+      _currentChannelIndex = -1;
+    });
+    await _selectChannelInPlayer(0);
+  }
+
   Future<void> _selectChannelInPlayer(int index) async {
-    if (index < 0 || index >= widget.channelQueue.length) return;
-    if (index == _currentChannelIndex) {
+    if (index < 0 || index >= _liveChannelQueue.length) return;
+    if (_currentChannelId == valueOf(_liveChannelQueue[index]['id'])) {
       setState(() => _channelListVisible = false);
       return;
     }
 
-    final channel = widget.channelQueue[index];
+    final channel = _liveChannelQueue[index];
     final id = valueOf(channel['id']).trim();
     if (id.isEmpty) return;
 
@@ -6345,8 +6391,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   }
 
   Future<bool> _playNextChannelAfterFailure() async {
-    if (widget.channelQueue.isEmpty || _currentChannelIndex < 0 ||
-        _currentChannelIndex >= widget.channelQueue.length - 1) {
+    if (_liveChannelQueue.isEmpty || _currentChannelIndex < 0 ||
+        _currentChannelIndex >= _liveChannelQueue.length - 1) {
       return false;
     }
 
@@ -6362,10 +6408,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     }
 
     for (var nextIndex = _currentChannelIndex + 1;
-        nextIndex < widget.channelQueue.length;
+        nextIndex < _liveChannelQueue.length;
         nextIndex++) {
       if (!mounted) return false;
-      final channel = widget.channelQueue[nextIndex];
+      final channel = _liveChannelQueue[nextIndex];
       final id = valueOf(channel['id']).trim();
       if (id.isEmpty) continue;
 
@@ -6599,7 +6645,7 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       }
     }
 
-    if (widget.channelQueue.isNotEmpty) {
+    if (_liveChannelQueue.isNotEmpty) {
       _failoverInProgress = true;
       final moved = await _playNextChannelAfterFailure();
       _failoverInProgress = false;
@@ -7331,7 +7377,7 @@ void _toggleControlsLock() {
                                             onPressed: _editCurrentChannelOverlay,
                                             icon: Icon(Icons.layers_rounded, color: gold, size: 22),
                                           ),
-                                        if (widget.channelQueue.isNotEmpty)
+                                        if (_liveChannelQueue.isNotEmpty)
                                           Padding(
                                             padding: const EdgeInsets.only(right: 6),
                                             child: InkWell(
@@ -7597,7 +7643,7 @@ void _toggleControlsLock() {
                           ),
                         ),
                       ),
-                    if (_channelListVisible && widget.channelQueue.isNotEmpty)
+                    if (_channelListVisible && _liveChannelQueue.isNotEmpty)
                       Positioned.fill(
                         child: GestureDetector(
                           onTap: () => setState(() => _channelListVisible = false),
@@ -7607,7 +7653,7 @@ void _toggleControlsLock() {
                     AnimatedPositioned(
                       duration: const Duration(milliseconds: 220),
                       curve: Curves.easeOutCubic,
-                      left: _channelListVisible && widget.channelQueue.isNotEmpty
+                      left: _channelListVisible && _liveChannelQueue.isNotEmpty
                           ? 0
                           : -MediaQuery.sizeOf(context).width,
                       top: _channelListVisible
@@ -7616,9 +7662,9 @@ void _toggleControlsLock() {
                       bottom: _channelListVisible
                           ? MediaQuery.sizeOf(context).height * (1 - _channelListHeightFactor) / 2
                           : 0,
-                      width: _channelListWidth.clamp(220.0, MediaQuery.sizeOf(context).width * 0.92).toDouble(),
+                      width: (widget.liveTvCinemaMode ? MediaQuery.sizeOf(context).width * 0.58 : _channelListWidth).clamp(220.0, MediaQuery.sizeOf(context).width * 0.92).toDouble(),
                       child: IgnorePointer(
-                        ignoring: !_channelListVisible || widget.channelQueue.isEmpty,
+                        ignoring: !_channelListVisible || _liveChannelQueue.isEmpty,
                         child: Material(
                           color: const Color(0xF20D0D0D),
                           elevation: 18,
@@ -7651,9 +7697,40 @@ void _toggleControlsLock() {
                                 ),
                                 Divider(height: 1, color: gold.withOpacity(0.35)),
                                 Expanded(
-                                  child: ListView.separated(
-                                    padding: const EdgeInsets.symmetric(vertical: 8),
-                                    itemCount: widget.channelQueue.length,
+                                  child: Row(
+                                    children: [
+                                      if (widget.liveTvCinemaMode && widget.livePackages.isNotEmpty)
+                                        SizedBox(
+                                          width: 132,
+                                          child: ListView(
+                                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
+                                            children: widget.livePackages.map((package) {
+                                              final packageId = package['id']?.toString() ?? '';
+                                              final activePackage = packageId == _selectedLivePackageId;
+                                              return Padding(
+                                                padding: const EdgeInsets.only(bottom: 6),
+                                                child: Material(
+                                                  color: activePackage ? gold.withOpacity(0.22) : Colors.white.withOpacity(0.04),
+                                                  borderRadius: BorderRadius.circular(7),
+                                                  child: InkWell(
+                                                    onTap: () => _selectLivePackageInPlayer(packageId),
+                                                    child: Padding(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 12),
+                                                      child: Text(package['name']?.toString() ?? 'باقة', maxLines: 2, overflow: TextOverflow.ellipsis,
+                                                        style: TextStyle(color: activePackage ? gold : Colors.white, fontSize: 11, fontWeight: activePackage ? FontWeight.bold : FontWeight.normal)),
+                                                    ),
+                                                  ),
+                                                ),
+                                              );
+                                            }).toList(),
+                                          ),
+                                        ),
+                                      if (widget.liveTvCinemaMode)
+                                        VerticalDivider(width: 1, color: gold.withOpacity(0.3)),
+                                      Expanded(
+                                        child: ListView.separated(
+                                          padding: const EdgeInsets.symmetric(vertical: 8),
+                                          itemCount: _liveChannelQueue.length,
                                     separatorBuilder: (_, __) => const Divider(
                                       height: 1,
                                       indent: 14,
@@ -7661,7 +7738,7 @@ void _toggleControlsLock() {
                                       color: Colors.white10,
                                     ),
                                     itemBuilder: (context, index) {
-                                      final channel = widget.channelQueue[index];
+                                      final channel = _liveChannelQueue[index];
                                       final active = index == _currentChannelIndex;
                                       final channelName = valueOf(
                                         channel['name'],
@@ -7703,7 +7780,10 @@ void _toggleControlsLock() {
                                           ),
                                         ),
                                       );
-                                    },
+                                          },
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
