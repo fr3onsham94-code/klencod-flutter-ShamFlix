@@ -3279,13 +3279,42 @@ class _AdminPageState extends State<AdminPage> {
   void _parseRawServerHeaders(Map<String, dynamic> draft) {
     final raw = (draft['raw_headers'] as TextEditingController).text;
     final extraHeaders = <String, dynamic>{};
-    for (final rawLine in raw.split(RegExp(r'\r?\n'))) {
-      final line = rawLine.trim();
-      if (line.isEmpty) continue;
+    final requestLinePattern = RegExp(
+      r'^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\s+\\S+\\s+HTTP/\\d(?:\\.\\d)?$',
+      caseSensitive: false,
+    );
 
-      // تجاهل سطر الطلب مثل GET /path HTTP/1.1 أو POST ...؛
-      // هذا ليس هيدر ولا يجب تخزينه ضمن request_headers.
-      if (RegExp(r'^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\s+\\S+\\s+HTTP/\\d(?:\\.\\d)?
+    for (final rawLine in raw.split(RegExp(r'\\r?\\n'))) {
+      final line = rawLine.trim();
+      if (line.isEmpty || requestLinePattern.hasMatch(line)) continue;
+
+      final separator = line.indexOf(':');
+      if (separator <= 0) continue;
+      final key = line.substring(0, separator).trim();
+      final value = line.substring(separator + 1).trim();
+      if (key.isEmpty || value.isEmpty) continue;
+
+      extraHeaders[key] = value;
+      final normalizedKey = key.toLowerCase();
+      final controllerKey = switch (normalizedKey) {
+        'user-agent' => 'user_agent',
+        'referer' => 'referer',
+        'origin' => 'origin',
+        'cookie' => 'cookie',
+        _ => null,
+      };
+      if (controllerKey != null) {
+        (draft[controllerKey] as TextEditingController).text = value;
+      }
+    }
+
+    draft['request_headers'] = extraHeaders;
+    showMessage(
+      extraHeaders.isEmpty
+          ? 'ما لقيت هيدرات صالحة للتحليل'
+          : 'تم توزيع ${extraHeaders.length} من بيانات الاتصال',
+    );
+  }
 
   Widget _serverDraftsEditor({
     required List<Map<String, dynamic>> drafts,
