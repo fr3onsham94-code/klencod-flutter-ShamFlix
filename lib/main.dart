@@ -5653,8 +5653,17 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
 
   List<Map<String, dynamic>> get _visibleLiveChannels {
     final query = _channelSearchQuery.trim().toLowerCase();
-    final items = _liveChannelQueue.where((channel) {
-      if (!AuthService.isAdmin && _hiddenLiveChannelIds.contains(valueOf(channel['id']))) return false;
+    final source = query.isEmpty
+        ? _liveChannelQueue
+        : _livePackageChannels.entries.expand((entry) => entry.value.map((channel) =>
+            <String, dynamic>{...channel, '_live_package_id': entry.key})).toList();
+    final seen = <String>{};
+    final items = source.where((channel) {
+      final id = valueOf(channel['id']);
+      if (!seen.add(id)) return false;
+      final packageId = valueOf(channel['_live_package_id'], _selectedLivePackageId);
+      if (!AuthService.isAdmin &&
+          (_hiddenLiveChannelIds.contains(id) || _hiddenLivePackageIds.contains(packageId))) return false;
       if (query.isEmpty) return true;
       return valueOf(channel['name']).toLowerCase().contains(query);
     }).toList();
@@ -5664,6 +5673,32 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
       return aFav == bFav ? 0 : (aFav ? -1 : 1);
     });
     return items;
+  }
+
+  Future<void> _selectLiveChannelFromList(Map<String, dynamic> channel) async {
+    final packageId = valueOf(channel['_live_package_id'], _selectedLivePackageId);
+    if (packageId != _selectedLivePackageId) {
+      final channels = _livePackageChannels[packageId] ?? const <Map<String, dynamic>>[];
+      setState(() {
+        _selectedLivePackageId = packageId;
+        _liveChannelQueue = channels.map((e) => Map<String, dynamic>.from(e)).toList();
+      });
+    }
+    final index = _liveChannelQueue.indexWhere((item) => valueOf(item['id']) == valueOf(channel['id']));
+    if (index >= 0) await _selectChannelInPlayer(index);
+  }
+
+  Future<void> _showLiveChannelActionsFromList(Map<String, dynamic> channel) async {
+    final packageId = valueOf(channel['_live_package_id'], _selectedLivePackageId);
+    if (packageId != _selectedLivePackageId) {
+      final channels = _livePackageChannels[packageId] ?? const <Map<String, dynamic>>[];
+      setState(() {
+        _selectedLivePackageId = packageId;
+        _liveChannelQueue = channels.map((e) => Map<String, dynamic>.from(e)).toList();
+      });
+    }
+    final index = _liveChannelQueue.indexWhere((item) => valueOf(item['id']) == valueOf(channel['id']));
+    if (index >= 0) await _showLiveChannelActions(index);
   }
 
   Future<void> _loadChannelListSettings() async {
@@ -8019,7 +8054,6 @@ void _toggleControlsLock() {
                                     ),
                                     itemBuilder: (context, index) {
                                       final channel = _visibleLiveChannels[index];
-                                      final queueIndex = _liveChannelQueue.indexWhere((item) => valueOf(item['id']) == valueOf(channel['id']));
                                       final active = valueOf(channel['id']) == _currentChannelId;
                                       final channelName = valueOf(
                                         channel['name'],
@@ -8028,8 +8062,8 @@ void _toggleControlsLock() {
                                       return Material(
                                         color: active ? gold.withOpacity(0.16) : Colors.transparent,
                                         child: InkWell(
-                                          onTap: () => _selectChannelInPlayer(queueIndex),
-                                          onLongPress: AuthService.isAdmin ? () => _showLiveChannelActions(queueIndex) : null,
+                                          onTap: () => _selectLiveChannelFromList(channel),
+                                          onLongPress: AuthService.isAdmin ? () => _showLiveChannelActionsFromList(channel) : null,
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                                             child: Row(
