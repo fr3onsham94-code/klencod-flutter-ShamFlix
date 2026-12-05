@@ -5502,8 +5502,8 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     _runtimeServers = widget.servers.map((server) => Map<String, dynamic>.from(server)).toList();
     _currentChannelIndex = widget.channelIndex;
     _liveChannelQueue = widget.channelQueue.map((e) => Map<String, dynamic>.from(e)).toList();
-    _livePackages = _livePackages.map((e) => Map<String, dynamic>.from(e)).toList();
-    _livePackageChannels = _livePackageChannels.map((key, value) => MapEntry(key, value.map((e) => Map<String, dynamic>.from(e)).toList()));
+    _livePackages = widget.livePackages.map((e) => Map<String, dynamic>.from(e)).toList();
+    _livePackageChannels = widget.livePackageChannels.map((key, value) => MapEntry(key, value.map((e) => Map<String, dynamic>.from(e)).toList()));
     _selectedLivePackageId = widget.livePackageId;
     _currentChannelTitle = widget.title;
     _currentChannelId = widget.contentType == 'channel' ? widget.contentId : '';
@@ -6312,6 +6312,115 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
     } catch (_) {
       if (mounted) setState(() { opening = false; controlsVisible = true; });
     }
+  }
+
+
+  Future<String?> _askLiveText(String title, String initial) async {
+    final c = TextEditingController(text: initial);
+    final result = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: const Color(0xFF191919),
+      title: Text(title, style: const TextStyle(color: Colors.white)),
+      content: TextField(controller: c, autofocus: true, style: const TextStyle(color: Colors.white)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('حفظ')),
+      ],
+    ));
+    c.dispose();
+    return result;
+  }
+
+  Future<void> _showLiveChannelActions(int index) async {
+    if (!AuthService.isAdmin || index < 0 || index >= _liveChannelQueue.length) return;
+    final channel = _liveChannelQueue[index];
+    final action = await showModalBottomSheet<String>(context: context, backgroundColor: const Color(0xFF191919),
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: const Text('تغيير اسم القناة', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'rename')),
+        ListTile(title: const Text('نقل إلى باقة أخرى', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'move')),
+        ListTile(title: const Text('رفع القناة للأعلى', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'up')),
+        ListTile(title: const Text('تنزيل القناة للأسفل', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx, 'down')),
+      ])));
+    if (action == null || !mounted) return;
+    final id = valueOf(channel['id']);
+    try {
+      if (action == 'rename') {
+        final name = await _askLiveText('اسم القناة', valueOf(channel['name']));
+        if (name == null || name.isEmpty) return;
+        await AuthService.client.from('channels').update({'name': name}).eq('id', id);
+        channel['name'] = name;
+        if (_currentChannelId == id) _currentChannelTitle = name;
+      } else if (action == 'move') {
+        final targets = _livePackages.where((p) => valueOf(p['id']) != _selectedLivePackageId).toList();
+        if (targets.isEmpty) { _message('لا توجد باقات أخرى'); return; }
+        final target = await showDialog<Map<String,dynamic>>(context: context, builder: (ctx) => SimpleDialog(
+          backgroundColor: const Color(0xFF191919), title: const Text('اختر الباقة', style: TextStyle(color: Colors.white)),
+          children: targets.map((p) => SimpleDialogOption(onPressed: () => Navigator.pop(ctx,p),
+            child: Text(valueOf(p['name']), style: const TextStyle(color: Colors.white)))).toList()));
+        if (target == null) return;
+        final targetId = valueOf(target['id']);
+        final targetChannels = _livePackageChannels[targetId] ?? <Map<String,dynamic>>[];
+        if (targetChannels.any((c) => valueOf(c['id']) == id)) { _message('القناة موجودة في الباقة مسبقاً'); return; }
+        await AuthService.client.from('content_package_items').delete()
+          .eq('content_type','channel').eq('package_id',_selectedLivePackageId).eq('content_id',id);
+        await AuthService.client.from('content_package_items').insert({
+          'content_type':'channel','package_id':targetId,'content_id':id,'sort_order':targetChannels.length,
+        });
+        _livePackageChannels[_selectedLivePackageId]?.removeWhere((c) => valueOf(c['id']) == id);
+        _livePackageChannels.putIfAbsent(targetId, () => <Map<String,dynamic>>[]).add(Map<String,dynamic>.from(channel));
+        if (mounted) setState(() => _liveChannelQueue.removeWhere((c) => valueOf(c['id']) == id));
+        _message('تم نقل القناة مع الحفاظ على روابط السيرفرات');
+        return;
+      } else {
+        final next = action == 'up' ? index - 1 : index + 1;
+        if (next < 0 || next >= _liveChannelQueue.length) return;
+        final other = _liveChannelQueue[next];
+        final rows = await AuthService.client.from('content_package_items').select('id,content_id,sort_order')
+          .eq('content_type','channel').eq('package_id',_selectedLivePackageId)
+          .inFilter('content_id',[id,valueOf(other['id'])]);
+        if (rows.length != 2) throw StateError('تعذر قراءة ترتيب القنوات');
+        final a = rows.firstWhere((r) => valueOf(r['content_id']) == id);
+        final b = rows.firstWhere((r) => valueOf(r['content_id']) == valueOf(other['id']));
+        await AuthService.client.from('content_package_items').update({'sort_order':b['sort_order']}).eq('id',a['id']);
+        await AuthService.client.from('content_package_items').update({'sort_order':a['sort_order']}).eq('id',b['id']);
+        final updated = List<Map<String,dynamic>>.from(_liveChannelQueue);
+        updated[index] = other; updated[next] = channel;
+        if (mounted) setState(() => _liveChannelQueue = updated);
+        return;
+      }
+      if (mounted) setState(() {});
+      _message('تم حفظ تعديل القناة');
+    } catch (e) { _message('تعذر تعديل القناة: $e'); }
+  }
+
+  Future<void> _showLivePackageActions(Map<String,dynamic> package) async {
+    if (!AuthService.isAdmin) return;
+    final action = await showModalBottomSheet<String>(context: context, backgroundColor: const Color(0xFF191919),
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(title: const Text('تغيير اسم الباقة', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'rename')),
+        ListTile(title: const Text('رفع الباقة للأعلى', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'up')),
+        ListTile(title: const Text('تنزيل الباقة للأسفل', style: TextStyle(color: Colors.white)), onTap: () => Navigator.pop(ctx,'down')),
+      ])));
+    if (action == null || !mounted) return;
+    final id = valueOf(package['id']);
+    try {
+      if (action == 'rename') {
+        final name = await _askLiveText('اسم الباقة', valueOf(package['name']));
+        if (name == null || name.isEmpty) return;
+        await AuthService.client.from('content_packages').update({'name':name}).eq('id',id);
+        package['name'] = name;
+      } else {
+        final current = _livePackages.indexWhere((p) => valueOf(p['id']) == id);
+        final next = action == 'up' ? current - 1 : current + 1;
+        if (current < 0 || next < 0 || next >= _livePackages.length) return;
+        final other = _livePackages[next];
+        await AuthService.client.from('content_packages').update({'sort_order':other['sort_order']}).eq('id',id);
+        await AuthService.client.from('content_packages').update({'sort_order':package['sort_order']}).eq('id',valueOf(other['id']));
+        final updated = List<Map<String,dynamic>>.from(_livePackages);
+        updated[current] = other; updated[next] = package; _livePackages = updated;
+      }
+      if (mounted) setState(() {});
+      _message('تم حفظ تعديل الباقة');
+    } catch (e) { _message('تعذر تعديل الباقة: $e'); }
   }
 
   Future<void> _selectLivePackageInPlayer(String packageId) async {
