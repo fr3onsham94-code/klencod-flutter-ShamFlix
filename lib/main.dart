@@ -5600,6 +5600,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
             _selectedLivePackageId = packageId;
             _liveChannelQueue = visibleChannels.map((e) => Map<String, dynamic>.from(e)).toList();
           });
+          for (var attempt = 0; attempt < 60 && mounted && opening; attempt++) {
+            await Future.delayed(const Duration(milliseconds: 500));
+          }
+          if (!mounted) return;
           await _selectChannelInPlayer(0);
           break;
         }
