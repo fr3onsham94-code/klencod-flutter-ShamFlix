@@ -5588,6 +5588,22 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
           ..clear()
           ..addAll((value['channels'] as List? ?? const []).map((e) => e.toString()));
       });
+      if (!AuthService.isAdmin && _hiddenLivePackageIds.contains(_selectedLivePackageId)) {
+        for (final package in _livePackages) {
+          final packageId = valueOf(package['id']);
+          if (_hiddenLivePackageIds.contains(packageId)) continue;
+          final visibleChannels = (_livePackageChannels[packageId] ?? const <Map<String, dynamic>>[])
+              .where((channel) => !_hiddenLiveChannelIds.contains(valueOf(channel['id'])))
+              .toList();
+          if (visibleChannels.isEmpty) continue;
+          setState(() {
+            _selectedLivePackageId = packageId;
+            _liveChannelQueue = visibleChannels.map((e) => Map<String, dynamic>.from(e)).toList();
+          });
+          await _selectChannelInPlayer(0);
+          break;
+        }
+      }
     } catch (_) {}
   }
 
@@ -6692,7 +6708,10 @@ class _ShamFlixPlayerPageState extends State<ShamFlixPlayerPage> {
   }
 
   Future<void> _selectLivePackageInPlayer(String packageId) async {
-    final nextChannels = _livePackageChannels[packageId] ?? const <Map<String, dynamic>>[];
+    if (!AuthService.isAdmin && _hiddenLivePackageIds.contains(packageId)) return;
+    final nextChannels = (_livePackageChannels[packageId] ?? const <Map<String, dynamic>>[])
+        .where((channel) => AuthService.isAdmin || !_hiddenLiveChannelIds.contains(valueOf(channel['id'])))
+        .toList();
     if (nextChannels.isEmpty) return;
     setState(() {
       _selectedLivePackageId = packageId;
