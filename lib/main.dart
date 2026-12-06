@@ -829,7 +829,7 @@ class _HomePageState extends State<HomePage> {
 
   void onChannelsChanged() {
     if (mounted) setState(() {
-      channels = SupabaseService.getChannels();
+      channels = SupabaseService.getChannels(limit: 10);
     });
   }
 
@@ -1820,8 +1820,14 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
   double packageIconSize = 15;
   double packageItemHeight = 38;
   List<Map<String, dynamic>> packages = [];
+  static const int _packagePageSize = 50;
   final Map<String, List<Map<String, dynamic>>> packageContents = {};
+  final Map<String, int> _packageOffsets = {};
+  final Map<String, bool> _packageHasMore = {};
+  final Map<String, bool> _packageLoadingMore = {};
   List<Map<String, dynamic>> allCatalogItems = [];
+  bool _allCatalogItemsLoaded = false;
+  Future<void>? _searchCatalogFuture;
 
   String get tableName => widget.contentType == 'movie' ? 'movies' : 'series';
 
@@ -1833,6 +1839,9 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
     _loadSidebarSettings();
     _searchFocusNode.addListener(() {
       if (mounted) setState(() => _searchFocused = _searchFocusNode.hasFocus);
+      if (_searchFocusNode.hasFocus) {
+        _loadAllCatalogItemsForSearch();
+      }
     });
     _loadPackages();
   }
@@ -1904,6 +1913,107 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
     super.dispose();
   }
 
+  Future<void> _loadAllCatalogItemsForSearch() async {
+    if (_allCatalogItemsLoaded) return;
+    if (_searchCatalogFuture != null) return _searchCatalogFuture!;
+    _searchCatalogFuture = () async {
+      try {
+        final rows = <Map<String, dynamic>>[];
+        for (var offset = 0;; offset += 500) {
+          final page = await AuthService.client
+              .from(tableName)
+              .select()
+              .eq('is_published', true)
+              .order('created_at', ascending: false)
+              .order('id')
+              .range(offset, offset + 499);
+          rows.addAll(page.map((row) => Map<String, dynamic>.from(row)));
+          if (page.length < 500) break;
+        }
+        allCatalogItems = rows;
+        _allCatalogItemsLoaded = true;
+      } catch (_) {
+        // Search can still use the items already loaded in package batches.
+      } finally {
+        _searchCatalogFuture = null;
+        if (mounted) setState(() {});
+      }
+    }();
+    return _searchCatalogFuture!;
+  }
+
+  Future<void> _loadMorePackage(String packageId) async {
+    if (_packageLoadingMore[packageId] == true ||
+        _packageHasMore[packageId] != true) return;
+    if (mounted) {
+      setState(() => _packageLoadingMore[packageId] = true);
+    }
+    try {
+      final offset = _packageOffsets[packageId] ?? 0;
+      final links = await AuthService.client
+          .from('content_package_items')
+          .select('content_id')
+          .eq('package_id', packageId)
+          .eq('content_type', widget.contentType)
+          .order('id')
+          .range(offset, offset + _packagePageSize - 1);
+      final ids = links
+          .map((row) => row['content_id'].toString())
+          .where((id) => id.isNotEmpty)
+          .toList();
+      final items = <Map<String, dynamic>>[];
+      if (ids.isNotEmpty) {
+        final contentRows = await AuthService.client
+            .from(tableName)
+            .select()
+            .inFilter('id', ids)
+            .eq('is_published', true);
+        items.addAll(contentRows.map((row) => Map<String, dynamic>.from(row)));
+      }
+      final current = packageContents[packageId] ?? <Map<String, dynamic>>[];
+      final seen = current.map((item) => valueOf(item['id'])).toSet();
+      current.addAll(items.where((item) => !seen.contains(valueOf(item['id']))));
+      current.sort((a, b) => (b['created_at']?.toString() ?? '')
+          .compareTo(a['created_at']?.toString() ?? ''));
+      packageContents[packageId] = current;
+      _packageOffsets[packageId] = offset + links.length;
+      _packageHasMore[packageId] = links.length == _packagePageSize;
+    } catch (e) {
+      error = e.toString();
+    } finally {
+      if (mounted) {
+        setState(() => _packageLoadingMore[packageId] = false);
+      }
+    }
+  }
+
+  Widget _loadMorePackageButton(String packageId) {
+    if (_packageHasMore[packageId] != true) return const SizedBox.shrink();
+    final isLoading = _packageLoadingMore[packageId] == true;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Center(
+        child: OutlinedButton(
+          onPressed: isLoading ? null : () => _loadMorePackage(packageId),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: sectionPrimary,
+            side: BorderSide(color: sectionPrimary.withOpacity(0.55)),
+          ),
+          child: isLoading
+              ? SizedBox(
+                  width: 17,
+                  height: 17,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: sectionPrimary,
+                  ),
+                )
+              : Text(appText('تحميل المزيد', 'Load more', 'Daha fazla yükle')),
+        ),
+      ),
+    );
+  }
+
   Future<void> _loadPackages() async {
     if (mounted) {
       setState(() {
@@ -1929,7 +2039,6 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
         );
         gridColumns = (savedColumns ?? 5).clamp(2, 6).toInt();
       } catch (_) {
-        // إذا تعذر تحميل الإعداد، يبقى التخطيط الافتراضي خمسة أعمدة.
         gridColumns = 5;
       }
 
@@ -1942,71 +2051,43 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
 
       final loadedPackages =
           rows.map((row) => Map<String, dynamic>.from(row)).toList();
-      final allCatalogItemsRows = <Map<String, dynamic>>[];
-      for (var offset = 0;; offset += 500) {
-        final page = await AuthService.client
-            .from(tableName)
-            .select()
-            .eq('is_published', true)
-            .order('created_at', ascending: false)
-            .order('id')
-            .range(offset, offset + 499);
-        allCatalogItemsRows.addAll(
-          page.map((row) => Map<String, dynamic>.from(row)),
-        );
-        if (page.length < 500) break;
-      }
-      allCatalogItems = allCatalogItemsRows;
       packageContents.clear();
+      _packageOffsets.clear();
+      _packageHasMore.clear();
+      _packageLoadingMore.clear();
+      allCatalogItems = [];
+      _allCatalogItemsLoaded = false;
 
       await Future.wait(loadedPackages.map((package) async {
         final packageId = package['id'].toString();
-        final links = <Map<String, dynamic>>[];
-        for (var offset = 0;; offset += 500) {
-          final page = await AuthService.client
-              .from('content_package_items')
-              .select('content_id')
-              .eq('package_id', packageId)
-              .eq('content_type', widget.contentType)
-              .order('id')
-              .range(offset, offset + 499);
-          links.addAll(page.map((row) => Map<String, dynamic>.from(row)));
-          if (page.length < 500) break;
-        }
-
-        final ids = links.map((row) => row['content_id'].toString()).toList();
-        if (ids.isEmpty) {
-          packageContents[packageId] = [];
-          return;
-        }
-
-        // تقسيم معرّفات المحتوى إلى دفعات لتجنب طلبات PostgREST الكبيرة.
-        // ينطبق ذلك تلقائياً على الأفلام والمسلسلات وجميع الباقات.
-        final packageItems = <Map<String, dynamic>>[];
-        const batchSize = 50;
-        for (var start = 0; start < ids.length; start += batchSize) {
-          final end = (start + batchSize < ids.length)
-              ? start + batchSize
-              : ids.length;
-          final batchIds = ids.sublist(start, end);
-
+        final links = await AuthService.client
+            .from('content_package_items')
+            .select('content_id')
+            .eq('package_id', packageId)
+            .eq('content_type', widget.contentType)
+            .order('id')
+            .range(0, _packagePageSize - 1);
+        final ids = links
+            .map((row) => row['content_id'].toString())
+            .where((id) => id.isNotEmpty)
+            .toList();
+        var items = <Map<String, dynamic>>[];
+        if (ids.isNotEmpty) {
           final contentRows = await AuthService.client
               .from(tableName)
               .select()
-              .inFilter('id', batchIds)
+              .inFilter('id', ids)
               .eq('is_published', true);
-
-          packageItems.addAll(
-            contentRows.map((row) => Map<String, dynamic>.from(row)),
-          );
+          items = contentRows
+              .map((row) => Map<String, dynamic>.from(row))
+              .toList()
+            ..sort((a, b) => (b['created_at']?.toString() ?? '')
+                .compareTo(a['created_at']?.toString() ?? ''));
         }
-
-        // الحفاظ على نفس ترتيب العرض السابق: الأحدث أولاً.
-        packageItems.sort(
-          (a, b) => (b['created_at']?.toString() ?? '')
-              .compareTo(a['created_at']?.toString() ?? ''),
-        );
-        packageContents[packageId] = packageItems;
+        packageContents[packageId] = items;
+        _packageOffsets[packageId] = links.length;
+        _packageHasMore[packageId] = links.length == _packagePageSize;
+        _packageLoadingMore[packageId] = false;
       }));
 
       packages = loadedPackages;
@@ -2173,6 +2254,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                 },
               ),
             ),
+          _loadMorePackageButton(id),
           const SizedBox(height: 5),
           Divider(color: sectionBorder, height: 1),
         ],
@@ -2384,6 +2466,9 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                 ),
                 ),
         ),
+        if (_searchQuery.trim().isEmpty && _selectedSearchCategory == null &&
+            selectedPackageId != null)
+          _loadMorePackageButton(selectedPackageId!),
       ],
     );
   }
@@ -2428,10 +2513,15 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
               focusNode: _searchFocusNode,
               textDirection: TextDirection.rtl,
               style: TextStyle(color: sectionText),
-              onChanged: (value) => setState(() {
-                _searchQuery = value;
-                _selectedSearchCategory = null;
-              }),
+              onChanged: (value) {
+                setState(() {
+                  _searchQuery = value;
+                  _selectedSearchCategory = null;
+                });
+                if (value.trim().isNotEmpty) {
+                  _loadAllCatalogItemsForSearch();
+                }
+              },
               decoration: InputDecoration(
                 hintText: widget.contentType == 'movie' ? appText('ابحث عن فيلم...', 'Search movies...', 'Film ara...') : appText('ابحث عن مسلسل...', 'Search series...', 'Dizi ara...'),
                 prefixIcon: Icon(Icons.search, color: sectionPrimary),
