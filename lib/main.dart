@@ -63,7 +63,7 @@ Future<void> main() async {
     // تعمل الواجهة المحلية حتى عودة الاتصال أو إعادة المحاولة لاحقاً.
   }
   await ShamFlixLocalStore.initialize();
-  await AppTheme.load();
+  // لا ننتظر إعدادات الثيم البعيدة قبل عرض الواجهة؛ قد يتأخر اتصال الشبكة.
   final startupPrefs = await SharedPreferences.getInstance();
   final savedLanguage = startupPrefs.getString('shamflix_language') ?? 'ar';
   appLocaleNotifier.value = Locale(savedLanguage);
@@ -71,6 +71,13 @@ Future<void> main() async {
   unawaited(syncShamFlixCloudData());
 
   runApp(const ShamFlixApp());
+
+  // تحميل ألوان السحابة بعد ظهور التطبيق، مع مهلة حتى لا تعلق شاشة الإقلاع.
+  if (AuthService.isInitialized) {
+    unawaited(
+      AppTheme.load().timeout(const Duration(seconds: 5)).catchError((_) {}),
+    );
+  }
 }
 
 Color get bg => AppTheme.background;
