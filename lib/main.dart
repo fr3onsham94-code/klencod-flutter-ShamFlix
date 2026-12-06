@@ -1913,38 +1913,6 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
     super.dispose();
   }
 
-  Future<List<Map<String, dynamic>>> _fetchPackageContentBatch(
-    String packageId,
-    int offset,
-  ) async {
-    final links = await AuthService.client
-        .from('content_package_items')
-        .select('content_id')
-        .eq('package_id', packageId)
-        .eq('content_type', widget.contentType)
-        .order('id')
-        .range(offset, offset + _packagePageSize - 1);
-
-    final ids = links
-        .map((row) => row['content_id'].toString())
-        .where((id) => id.isNotEmpty)
-        .toList();
-    if (ids.isEmpty) return [];
-
-    final contentRows = await AuthService.client
-        .from(tableName)
-        .select()
-        .inFilter('id', ids)
-        .eq('is_published', true);
-
-    final items = contentRows
-        .map((row) => Map<String, dynamic>.from(row))
-        .toList()
-      ..sort((a, b) => (b['created_at']?.toString() ?? '')
-          .compareTo(a['created_at']?.toString() ?? ''));
-    return items;
-  }
-
   Future<void> _loadAllCatalogItemsForSearch() async {
     if (_allCatalogItemsLoaded) return;
     if (_searchCatalogFuture != null) return _searchCatalogFuture!;
@@ -2286,6 +2254,7 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                 },
               ),
             ),
+          _loadMorePackageButton(id),
           const SizedBox(height: 5),
           Divider(color: sectionBorder, height: 1),
         ],
@@ -2497,6 +2466,9 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
                 ),
                 ),
         ),
+        if (_searchQuery.trim().isEmpty && _selectedSearchCategory == null &&
+            selectedPackageId != null)
+          _loadMorePackageButton(selectedPackageId!),
       ],
     );
   }
@@ -2541,10 +2513,15 @@ class _PackageCatalogPageState extends State<PackageCatalogPage> {
               focusNode: _searchFocusNode,
               textDirection: TextDirection.rtl,
               style: TextStyle(color: sectionText),
-              onChanged: (value) => setState(() {
-                _searchQuery = value;
-                _selectedSearchCategory = null;
-              }),
+              onChanged: (value) {
+                setState(() {
+                  _searchQuery = value;
+                  _selectedSearchCategory = null;
+                });
+                if (value.trim().isNotEmpty) {
+                  _loadAllCatalogItemsForSearch();
+                }
+              },
               decoration: InputDecoration(
                 hintText: widget.contentType == 'movie' ? appText('ابحث عن فيلم...', 'Search movies...', 'Film ara...') : appText('ابحث عن مسلسل...', 'Search series...', 'Dizi ara...'),
                 prefixIcon: Icon(Icons.search, color: sectionPrimary),
