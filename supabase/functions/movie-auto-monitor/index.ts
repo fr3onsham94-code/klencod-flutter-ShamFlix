@@ -292,17 +292,23 @@ async function inspectMovie(card: {url:string;title:string;poster:string}, host:
 async function replaceMoviePageServers(db: any, movieId: string, pageUrl: string, sources: {url:string;name:string}[]) {
   if (!sources.length) return null;
   const {data:oldServers,error:readError} = await db.from("playback_servers")
-    .select("id,stream_url").eq("movie_id",movieId).eq("source_page_url",pageUrl);
+    .select("id,stream_url,server_name,sort_order,is_active").eq("movie_id",movieId).eq("source_page_url",pageUrl);
   if (readError) throw readError;
-  const nextUrls = new Set(sources.map(source => source.url));
   const oldUrls = new Set((oldServers || []).map((server:any) => server.stream_url));
   for (const server of oldServers || []) {
     const matchIndex = sources.findIndex(source => source.url === server.stream_url);
     const match = matchIndex >= 0 ? sources[matchIndex] : null;
-    const updates:any = {is_active:match !== null};
+    const nextActive = match !== null;
+    const nextName = match ? (match.name || ("السيرفر " + (matchIndex + 1))) : server.server_name;
+    const nextOrder = match ? matchIndex : server.sort_order;
+    // Avoid writing unchanged rows: repeated scans used to PATCH every server on every run.
+    if (server.is_active === nextActive &&
+        server.server_name === nextName &&
+        server.sort_order === nextOrder) continue;
+    const updates:any = {is_active:nextActive};
     if (match) {
-      updates.sort_order = matchIndex;
-      updates.server_name = match.name || ("السيرفر " + (matchIndex + 1));
+      updates.sort_order = nextOrder;
+      updates.server_name = nextName;
     }
     const {error:updateError} = await db.from("playback_servers")
       .update(updates).eq("id",server.id);

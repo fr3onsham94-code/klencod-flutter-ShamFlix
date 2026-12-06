@@ -247,17 +247,23 @@ async function collectEpisodeLinks(startHtml: string, startUrl: URL, host: strin
 async function replaceEpisodePageServers(db: any, episodeId: string, pageUrl: string, sources: {url:string;name:string}[]) {
   if (!sources.length) return null;
   const {data:oldServers,error:readError} = await db.from("playback_servers")
-    .select("id,stream_url").eq("episode_id",episodeId).eq("source_page_url",pageUrl);
+    .select("id,stream_url,server_name,sort_order,is_active").eq("episode_id",episodeId).eq("source_page_url",pageUrl);
   if (readError) throw readError;
-  const nextUrls = new Set(sources.map(source => source.url));
   const oldUrls = new Set((oldServers || []).map((server:any) => server.stream_url));
   for (const server of oldServers || []) {
     const matchIndex = sources.findIndex(source => source.url === server.stream_url);
     const match = matchIndex >= 0 ? sources[matchIndex] : null;
-    const updates:any = {is_active:match !== null};
+    const nextActive = match !== null;
+    const nextName = match ? (match.name || ("السيرفر " + (matchIndex + 1))) : server.server_name;
+    const nextOrder = match ? matchIndex : server.sort_order;
+    // Avoid writing unchanged rows: repeated scans used to PATCH every server on every run.
+    if (server.is_active === nextActive &&
+        server.server_name === nextName &&
+        server.sort_order === nextOrder) continue;
+    const updates:any = {is_active:nextActive};
     if (match) {
-      updates.sort_order = matchIndex;
-      updates.server_name = match.name || ("السيرفر " + (matchIndex + 1));
+      updates.sort_order = nextOrder;
+      updates.server_name = nextName;
     }
     const {error:updateError} = await db.from("playback_servers")
       .update(updates).eq("id",server.id);
@@ -323,7 +329,7 @@ Deno.serve(async (req: Request) => {
   let monitorQuery = db.from("series_source_monitors")
     .select("id,series_id,source_url,season_number,check_interval_minutes,last_checked_at,last_run_id")
     .eq("is_active",true).in("series_id",enabledSeriesIds)
-    .order("last_checked_at",{ascending:true,nullsFirst:true}).limit(12);
+    .order("last_checked_at",{ascending:true,nullsFirst:true}).limit(2);
   if (runId) monitorQuery = monitorQuery.neq("last_run_id",runId);
   const {data:monitors,error:listError} = enabledSeriesIds.length
     ? await monitorQuery
@@ -332,6 +338,7 @@ Deno.serve(async (req: Request) => {
   const now = Date.now();
   const summary = {checked:0,added:0,skipped:0,failed:0,results:[] as unknown[]};
   let processedSeriesMonitors = 0;
+  // Keep each invocation's upstream fetch and database write concurrency bounded.
   await Promise.all((monitors ?? []).map(async (monitor:any) => {
     const last = monitor.last_checked_at ? new Date(monitor.last_checked_at).getTime() : 0;
     const interval = Math.max(15,Number(monitor.check_interval_minutes)||15)*60000;
