@@ -54,23 +54,50 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   PaintingBinding.instance.imageCache.maximumSize = 300;
   PaintingBinding.instance.imageCache.maximumSizeBytes = 80 << 20;
-  MediaKit.ensureInitialized();
 
-  // لا نمنع فتح التطبيق إذا تعذر تهيئة خدمة السحابة؛ تبقى البيانات المحلية متاحة.
+  // لا نجعل أي خدمة خارجية أو عملية ترحيل محلية تمنع ظهور واجهة التطبيق.
   try {
-    await AuthService.initialize().timeout(const Duration(seconds: 8));
-  } catch (_) {
-    // تعمل الواجهة المحلية حتى عودة الاتصال أو إعادة المحاولة لاحقاً.
+    MediaKit.ensureInitialized();
+  } catch (error) {
+    debugPrint('ShamFlix MediaKit startup warning: $error');
   }
-  await ShamFlixLocalStore.initialize();
-  await AppTheme.load();
-  final startupPrefs = await SharedPreferences.getInstance();
-  final savedLanguage = startupPrefs.getString('shamflix_language') ?? 'ar';
-  appLocaleNotifier.value = Locale(savedLanguage);
-  await applyAppOrientationPolicy(startupPrefs.getBool('shamflix_force_landscape') ?? false);
-  unawaited(syncShamFlixCloudData());
 
+  try {
+    await AuthService.initialize().timeout(const Duration(seconds: 5));
+  } catch (error) {
+    debugPrint('ShamFlix auth startup warning: $error');
+  }
+
+  try {
+    await ShamFlixLocalStore.initialize().timeout(const Duration(seconds: 4));
+  } catch (error) {
+    debugPrint('ShamFlix local store startup warning: $error');
+  }
+
+  try {
+    final startupPrefs = await SharedPreferences.getInstance()
+        .timeout(const Duration(seconds: 3));
+    final savedLanguage = startupPrefs.getString('shamflix_language') ?? 'ar';
+    appLocaleNotifier.value = Locale(savedLanguage);
+    await applyAppOrientationPolicy(
+      startupPrefs.getBool('shamflix_force_landscape') ?? false,
+    ).timeout(const Duration(seconds: 2));
+  } catch (error) {
+    debugPrint('ShamFlix preferences startup warning: $error');
+  }
+
+  // اعرض الواجهة أولاً؛ تحميل الألوان والمزامنة السحابية أعمال خلفية.
   runApp(const ShamFlixApp());
+
+  if (AuthService.isInitialized) {
+    unawaited(AppTheme.load().timeout(
+      const Duration(seconds: 8),
+      onTimeout: () => debugPrint('ShamFlix theme load timed out'),
+    ).catchError((Object error) {
+      debugPrint('ShamFlix theme load warning: $error');
+    }));
+    unawaited(syncShamFlixCloudData());
+  }
 }
 
 Color get bg => AppTheme.background;
