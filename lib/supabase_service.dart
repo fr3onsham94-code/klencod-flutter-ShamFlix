@@ -154,8 +154,8 @@ class SupabaseService {
     return _getData('series', limit: limit);
   }
 
-  static Future<List<Map<String, dynamic>>> getChannels() {
-    return _getData('channels');
+  static Future<List<Map<String, dynamic>>> getChannels({int? limit}) {
+    return _getData('channels', limit: limit);
   }
 }
 // ShamFlix - آخر تحديث: 21-11-2026
